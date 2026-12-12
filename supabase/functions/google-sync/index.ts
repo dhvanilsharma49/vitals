@@ -54,6 +54,16 @@ async function postPages(token: string, url: string, body: Record<string, unknow
   return out;
 }
 
+/** Daily totals computed by Google, split into the longest ranges each type allows (14 or 90 days). */
+async function dailyRollup(token: string, type: string, from: string, to: string, maxDays: number) {
+  const out: any[] = [];
+  for (let s = from; s < to; s = addDays(s, maxDays)) {
+    const e = addDays(s, maxDays) < to ? addDays(s, maxDays) : to;
+    out.push(...await postPages(token, `${HEALTH}/${type}/dataPoints:dailyRollUp`, { range: { start: civil(s), end: civil(e) }, windowSizeDays: 1, pageSize: maxDays }));
+  }
+  return out;
+}
+
 /** Daily filters are documented in snake_case; one reference example is camelCase, so fall back. */
 async function listDaily(token: string, type: string, snake: string, camel: string, from: string, to: string) {
   const f = (field: string) => `${field}.date >= "${from}" AND ${field}.date < "${to}"`;
@@ -63,31 +73,22 @@ async function listDaily(token: string, type: string, snake: string, camel: stri
 
 const READERS: Record<string, (t: string, from: string, to: string, daily: Daily) => Promise<void>> = {
   async steps(token, from, to, daily) {
-    const pts = await postPages(token, `${HEALTH}/steps/dataPoints:dailyRollUp`, { range: { start: civil(from), end: civil(to) }, windowSizeDays: 1, pageSize: 90 });
-    for (const p of pts) (daily[civilToIso(p.civilStartTime)] ??= {}).steps = num(p.steps?.countSum) ?? 0;
+    for (const p of await dailyRollup(token, 'steps', from, to, 90)) (daily[civilToIso(p.civilStartTime)] ??= {}).steps = num(p.steps?.countSum) ?? 0;
   },
   async active_min(token, from, to, daily) {
-    const field = 'active_minutes.interval.start_time';
-    const pts = await allPages(token, listUrl('active-minutes', `${field} >= "${midnight(from)}" AND ${field} < "${midnight(to)}"`, 10000));
-    for (const d of dates(from, to)) (daily[d] ??= {}).active_min = 0;
-    for (const p of pts) {
-      const a = p.activeMinutes; if (!a) continue;
-      const d = localDate(a.interval.startTime);
-      const mins = (a.activeMinutesByActivityLevel ?? []).filter((x: any) => x.activityLevel === 'MODERATE' || x.activityLevel === 'VIGOROUS')
-        .reduce((s: number, x: any) => s + (num(x.activeMinutes) ?? 0), 0);
-      if (daily[d]) daily[d].active_min = (daily[d].active_min ?? 0) + mins;
+    // Moderate + vigorous minutes, matching what most apps call exercise minutes.
+    for (const p of await dailyRollup(token, 'active-minutes', from, to, 14)) {
+      const levels = p.activeMinutes?.activeMinutesRollupByActivityLevel ?? [];
+      (daily[civilToIso(p.civilStartTime)] ??= {}).active_min = levels
+        .filter((x: any) => x.activityLevel === 'MODERATE' || x.activityLevel === 'VIGOROUS')
+        .reduce((sum: number, x: any) => sum + (num(x.activeMinutesSum) ?? 0), 0);
     }
   },
   async active_kcal(token, from, to, daily) {
-    const field = 'active_energy_burned.interval.start_time';
-    const pts = await allPages(token, listUrl('active-energy-burned', `${field} >= "${midnight(from)}" AND ${field} < "${midnight(to)}"`, 10000));
-    for (const d of dates(from, to)) (daily[d] ??= {}).active_kcal = 0;
-    for (const p of pts) {
-      const a = p.activeEnergyBurned; if (!a) continue;
-      const d = localDate(a.interval.startTime);
-      if (daily[d]) daily[d].active_kcal = (daily[d].active_kcal ?? 0) + (num(a.kcal) ?? 0);
+    for (const p of await dailyRollup(token, 'active-energy-burned', from, to, 90)) {
+      const v = num(p.activeEnergyBurned?.kcalSum);
+      (daily[civilToIso(p.civilStartTime)] ??= {}).active_kcal = v == null ? null : Math.round(v);
     }
-    for (const d of dates(from, to)) daily[d].active_kcal = Math.round(daily[d].active_kcal ?? 0);
   },
   async resting_hr(token, from, to, daily) {
     const pts = await listDaily(token, 'daily-resting-heart-rate', 'daily_resting_heart_rate', 'dailyRestingHeartRate', from, to);
@@ -119,20 +120,16 @@ async function readSleep(token: string, from: string, to: string) {
 async function readIntraday(token: string, from: string, to: string) {
   const start = midnight(from), end = midnight(to);
   const rows: { metric: string; ts: string; value: number }[] = [];
+  if (!start || !end) return rows;
   // Hourly steps
   const steps = await postPages(token, `${HEALTH}/steps/dataPoints:rollUp`, { range: { startTime: start, endTime: end }, windowSize: '3600s', pageSize: 10000 });
   for (const p of steps) { const v = num(p.steps?.countSum); if (v) rows.push({ metric: 'steps', ts: p.startTime, value: v }); }
-  // Heart rate, averaged into 5-minute points
-  const field = 'heart_rate.sample_time.physical_time';
-  const hr = await allPages(token, listUrl('heart-rate', `${field} >= "${start}" AND ${field} < "${end}"`, 10000));
-  const buckets = new Map<number, { s: number; n: number }>();
-  for (const p of hr) {
-    const t = Date.parse(p.heartRate?.sampleTime?.physicalTime); const bpm = num(p.heartRate?.beatsPerMinute);
-    if (!t || !bpm) continue;
-    const k = Math.floor(t / 300_000) * 300_000;
-    const b = buckets.get(k) ?? { s: 0, n: 0 }; b.s += bpm; b.n++; buckets.set(k, b);
+  // Heart rate: 5-minute averages computed by Google (rollUp allows at most 14 days per request)
+  for (let d = from; d < to; d = addDays(d, 14)) {
+    const e = addDays(d, 14) < to ? addDays(d, 14) : to;
+    const hr = await postPages(token, `${HEALTH}/heart-rate/dataPoints:rollUp`, { range: { startTime: midnight(d), endTime: midnight(e) }, windowSize: '300s', pageSize: 10000 });
+    for (const p of hr) { const v = num(p.heartRate?.beatsPerMinuteAvg); if (v) rows.push({ metric: 'heart_rate', ts: p.startTime, value: Math.round(v) }); }
   }
-  for (const [k, b] of buckets) rows.push({ metric: 'heart_rate', ts: new Date(k).toISOString(), value: Math.round(b.s / b.n) });
   return rows;
 }
 
