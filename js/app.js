@@ -20,7 +20,7 @@ let renderToken = 0;
 const TABS = ['overview', 'activity', 'sleep', 'heart', 'recovery'];
 const PERIODS = ['day', 'week', 'month', 'year'];
 function parseHash() {
-  const [tab, period, date] = location.hash.replace(/^#\/?/, '').split('/');
+  const [tab, period, date] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
   const t = TABS.includes(tab) ? tab : 'overview';
   const p = t === 'overview' ? 'day' : PERIODS.includes(period) ? period : (sessionStorage.getItem('period') || 'week');
   let d = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : route.date || todayIso();
@@ -283,9 +283,52 @@ async function boot() {
     src.onAuth(s => { if (s) location.reload(); });
     return;
   }
+  setupGoogle(src);
   $('signout-btn').classList.remove('hidden');
   $('signout-btn').addEventListener('click', () => src.signOut());
   setStatus('', 'Connecting…');
   src.start(onData, (st, msg) => setStatus(st === 'live' ? 'live' : '', st === 'live' ? 'Live' : st === 'error' ? 'Error: ' + msg : 'Reconnecting…'));
 }
+/* ---------- Google (Fitbit) connection ---------- */
+function ago(t) {
+  const m = Math.round((Date.now() - new Date(t)) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
+async function setupGoogle(src) {
+  const banner = $('google-banner'), btn = $('google-btn'), text = $('google-text');
+  let notice = new URLSearchParams(location.hash.split('?')[1] || '').get('google');
+  if (notice) setTimeout(() => { notice = null; refresh(); }, 20000);
+  const messages = {
+    connected: 'Fitbit connected. Importing your data now: today first, then about a year of history over the next hour or so.',
+    partial: 'Connected, but not all data types were allowed. Reconnect and tick every box to get sleep, heart and activity.',
+    expired: 'That sign-in link expired. Please try again.',
+    failed: 'Google sign-in did not finish. Please try again.',
+    access_denied: 'Google access was not granted.',
+  };
+  btn.onclick = async () => { btn.disabled = true; try { await src.connectGoogle(); } catch (e) { text.textContent = e.message; btn.disabled = false; } };
+  $('sync-btn').onclick = async () => {
+    $('sync-btn').disabled = true; $('sync-text').textContent = 'Syncing…';
+    try { await src.syncNow(); } catch (e) { console.error(e); }
+    $('sync-btn').disabled = false; refresh();
+  };
+  async function refresh() {
+    let st;
+    try { st = await src.googleStatus(); } catch (e) { console.error(e); return; }
+    const reconnect = st.connected && /^reconnect_required/.test(st.last_error || '');
+    banner.classList.toggle('hidden', st.connected && !reconnect && !notice);
+    banner.classList.toggle('warn', reconnect || ['partial', 'expired', 'failed', 'access_denied'].includes(notice));
+    if (!st.connected) { text.textContent = messages[notice] || 'Connect your Fitbit Air through Google to start filling this dashboard.'; btn.textContent = 'Connect Fitbit (Google)'; btn.classList.remove('hidden'); }
+    else if (reconnect) { text.textContent = 'Google needs you to sign in again (this happens weekly while the app is in testing).'; btn.textContent = 'Reconnect Google'; btn.classList.remove('hidden'); }
+    else if (notice) { text.textContent = messages[notice] || ''; btn.textContent = 'Reconnect Google'; btn.classList.toggle('hidden', notice === 'connected'); }
+    $('sync-line').classList.toggle('hidden', !st.connected);
+    if (st.connected) {
+      const hist = st.backfilled_to ? ` · history from ${parse(st.backfilled_to).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+      $('sync-text').textContent = (st.last_sync_at ? `Fitbit synced ${ago(st.last_sync_at)}` : 'Fitbit: first sync running…') + hist;
+      $('sync-text').title = st.last_error && !reconnect ? `Last sync notes: ${st.last_error}` : '';
+    }
+  }
+  await refresh();
+  setInterval(refresh, 60000);
+}
+
 boot();

@@ -33,6 +33,11 @@
       <strong>Demo data (simulated).</strong> About 13 months of generated history; today ticks up live so you can see real-time updates. Add your Supabase details in <code>js/config.js</code> to show your own data.
     </div>
 
+    <div class="banner google hidden" id="google-banner" role="status">
+      <span id="google-text"></span>
+      <button class="btn" id="google-btn">Connect Fitbit (Google)</button>
+    </div>
+
     <section class="card signin hidden" id="signin-card">
       <h2>Sign in</h2>
       <p class="subtle">Your health data is private. Enter your email and we'll send you a sign-in link.</p>
@@ -113,7 +118,7 @@
     <!-- Detail tabs: Activity / Sleep / Heart / Recovery, any period -->
     <main class="grid hidden swipe" id="view-detail"></main>
 
-    <footer class="foot subtle" id="foot"></footer>
+    <footer class="foot subtle"><span id="foot"></span> <span id="sync-line" class="hidden">· <span id="sync-text"></span> · <button class="linkbtn" id="sync-btn">Sync now</button></span></footer>
   </div>
 
   <div class="tooltip" id="tooltip" role="status" aria-live="polite"></div>

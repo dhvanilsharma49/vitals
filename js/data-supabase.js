@@ -99,6 +99,21 @@ export function createSupabaseSource(url, key) {
       return sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
     },
     async signOut() { await sb.auth.signOut(); location.reload(); },
+    async googleStatus() {
+      const { data, error } = await sb.rpc('google_status');
+      if (error) throw error;
+      return data?.[0] || { connected: false };
+    },
+    async connectGoogle() {
+      const { data, error } = await sb.functions.invoke('google-oauth', { body: { action: 'start' } });
+      if (error || !data?.url) throw error || new Error('Could not start Google sign-in');
+      location.href = data.url;
+    },
+    async syncNow() {
+      const { data, error } = await sb.functions.invoke('google-sync', { body: {} });
+      if (error) throw error;
+      return data;
+    },
     async start(onData, onStatus) {
       let timer = null;
       const refresh = (payload) => {
