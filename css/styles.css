@@ -340,3 +340,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .contrib li { grid-template-columns: 96px minmax(0, 1fr) 36px; font-size: 12px; }
   .plabel { min-width: 0; }
 }
+
+/* ---------- Never scroll sideways (iPhone) ---------- */
+html, body { max-width: 100%; overflow-x: hidden; }
+.app { overflow-x: clip; }
+svg, img, canvas, table { max-width: 100%; }
+main, .card, .banner, .foot, #sync-line { overflow-wrap: anywhere; }
+.topbar { min-width: 0; }
+.topbar-right { min-width: 0; flex-shrink: 1; }
+.status-pill { min-width: 0; flex-shrink: 1; overflow: hidden; }
+.status-pill span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 420px) {
+  .topbar-right { gap: 6px; }
+  .topbar-right .chip, .status-pill { padding-left: 9px; padding-right: 9px; font-size: 12px; }
+  .brand { font-size: 22px; }
+}
