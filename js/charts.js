@@ -7,6 +7,7 @@ export const css = (name) => getComputedStyle(document.documentElement).getPrope
 
 export const fmt = (n) => {
   if (n == null || Number.isNaN(n)) return '–';
+  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, '') + 'M';
   if (Math.abs(n) >= 10000) return (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'K';
   return Math.round(n).toLocaleString();
 };
@@ -54,50 +55,67 @@ function colPath(x, y, w, h, r = 4) {
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
-/** Column chart. data: [{label, value, tip}] */
-export function columns(container, data, { color, ref, highlight, label = 'Columns', tickEvery = 1 } = {}) {
+/**
+ * Column chart. data: [{label, value, tip}] or, stacked, [{label, parts: [{value, color}], tip}].
+ * Missing values (null) draw nothing. onPick(i) makes each column tappable (drill down).
+ */
+export function columns(container, data, { color, ref, highlight, label = 'Columns', tickEvery = 1, yFormat = fmt, onPick, valueLabel = true } = {}) {
   const { svg, w, h } = svgFor(container);
   svg.setAttribute('aria-label', label);
-  const m = { t: 14, r: ref ? 48 : 8, b: 22, l: 38 };
+  const total = d => (d.parts ? d.parts.reduce((a, p) => a + (p.value || 0), 0) : d.value);
+  const m = { t: 16, r: ref ? 48 : 8, b: 22, l: 40 };
   const iw = w - m.l - m.r, ih = h - m.t - m.b;
-  const max = niceMax(Math.max(1, ...data.map(d => d.value), ref ? ref.value : 0));
+  const max = niceMax(Math.max(1, ...data.map(d => total(d) || 0), ref ? ref.value : 0));
   const y = v => m.t + ih - (v / max) * ih;
-  const ticks = [0, max / 2, max];
-  ticks.forEach(t => {
+  [0, max / 2, max].forEach(t => {
     el('line', { x1: m.l, x2: m.l + iw, y1: y(t), y2: y(t), class: t === 0 ? 'base-line' : 'grid-line' }, svg);
-    el('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end' }, svg).textContent = fmt(t);
+    el('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end' }, svg).textContent = yFormat(t);
   });
   const band = iw / data.length;
   const bw = Math.min(24, Math.max(3, band - 2));
   const g = el('g', {}, svg);
   data.forEach((d, i) => {
     const x = m.l + i * band + (band - bw) / 2;
-    const bar = el('path', { d: colPath(x, y(d.value), bw, m.t + ih - y(d.value)), fill: color, class: 'bar' + (i === highlight ? ' on' : '') }, g);
-    if (i % tickEvery === 0 || i === data.length - 1) {
+    const grp = el('g', { class: 'bar' + (i === highlight ? ' on' : '') }, g);
+    if (d.parts) {
+      // Stacked: 2px surface gap between segments; only the top segment gets the rounded end.
+      let acc = 0;
+      const live = d.parts.filter(p => p.value > 0);
+      live.forEach((p, k) => {
+        const y0 = y(acc), y1 = y(acc + p.value);
+        const top = k === live.length - 1;
+        const hgt = Math.max(0, y0 - y1 - (k > 0 ? 2 : 0));
+        el('path', { d: top ? colPath(x, y1, bw, hgt) : `M${x},${y1}h${bw}v${hgt}h${-bw}Z`, fill: p.color }, grp);
+        acc += p.value;
+      });
+    } else if (d.value != null) {
+      el('path', { d: colPath(x, y(d.value), bw, m.t + ih - y(d.value)), fill: color }, grp);
+    }
+    if (i % tickEvery === 0 || (tickEvery === 1 && i === data.length - 1)) {
       el('text', { x: x + bw / 2, y: h - 6, 'text-anchor': 'middle' }, svg).textContent = d.label;
     }
-    const hit = el('rect', { x: m.l + i * band, y: m.t, width: band, height: ih, class: 'hit' }, svg);
-    hit.addEventListener('pointermove', e => { g.classList.add('dim'); bar.classList.add('on'); showTip(e, d.tip); });
-    hit.addEventListener('pointerleave', () => { g.classList.remove('dim'); if (i !== highlight) bar.classList.remove('on'); hideTip(); });
+    const hit = el('rect', { x: m.l + i * band, y: m.t, width: band, height: ih, class: 'hit' + (onPick ? ' pick' : '') }, svg);
+    hit.addEventListener('pointermove', e => { g.classList.add('dim'); grp.classList.add('on'); showTip(e, d.tip); });
+    hit.addEventListener('pointerleave', () => { g.classList.remove('dim'); if (i !== highlight) grp.classList.remove('on'); hideTip(); });
+    if (onPick) hit.addEventListener('click', () => { hideTip(); onPick(i); });
   });
-  if (highlight != null && data[highlight] && data[highlight].value > 0) {
-    const i = highlight, d = data[i];
-    const x = m.l + i * band + band / 2;
-    el('text', { x, y: y(d.value) - 5, 'text-anchor': 'middle', style: 'fill:var(--text-primary);font-weight:600' }, svg).textContent = fmt(d.value);
+  if (valueLabel && highlight != null && data[highlight] && total(data[highlight]) > 0) {
+    const v = total(data[highlight]);
+    el('text', { x: m.l + highlight * band + band / 2, y: y(v) - 5, 'text-anchor': 'middle', style: 'fill:var(--text-primary);font-weight:600' }, svg).textContent = yFormat(v);
   }
   if (ref) {
     const ry = y(ref.value);
     el('line', { x1: m.l, x2: m.l + iw, y1: ry, y2: ry, class: 'ref-line' }, svg);
     el('text', { x: m.l + iw + 4, y: ry - 2 }, svg).textContent = ref.label;
-    el('text', { x: m.l + iw + 4, y: ry + 11 }, svg).textContent = fmt(ref.value);
+    el('text', { x: m.l + iw + 4, y: ry + 11 }, svg).textContent = yFormat(ref.value);
   }
 }
 
 /** Line chart with crosshair. points: [{x: Date|number, y}] */
-export function line(container, points, { color, label = 'Line', unit = '', xFormat, yPad = 0.1, refs = [], minY } = {}) {
+export function line(container, points, { color, label = 'Line', unit = '', xFormat, tipFormat, yPad = 0.1, refs = [], minY, onPick, endLabel = true } = {}) {
   const { svg, w, h } = svgFor(container);
   svg.setAttribute('aria-label', label);
-  if (!points.length) return;
+  if (!points.length) { container.insertAdjacentHTML('beforeend', '<p class="subtle empty">No data for this period.</p>'); return; }
   const m = { t: 12, r: 44, b: 20, l: 34 };
   const iw = w - m.l - m.r, ih = h - m.t - m.b;
   const xs = points.map(p => +p.x), ys = points.map(p => p.y);
@@ -105,13 +123,21 @@ export function line(container, points, { color, label = 'Line', unit = '', xFor
   let lo = Math.min(...ys), hi = Math.max(...ys);
   const span = (hi - lo) || 1;
   lo = Math.floor(minY ?? (lo - span * yPad)); hi = Math.ceil(hi + span * yPad);
-  const X = v => m.l + ((v - x0) / ((x1 - x0) || 1)) * iw;
+  const X = v => (x1 === x0 ? m.l + iw / 2 : m.l + ((v - x0) / (x1 - x0)) * iw);
   const Y = v => m.t + ih - ((v - lo) / ((hi - lo) || 1)) * ih;
   [lo, Math.round((lo + hi) / 2), hi].forEach((t, i) => {
     el('line', { x1: m.l, x2: m.l + iw, y1: Y(t), y2: Y(t), class: i === 0 ? 'base-line' : 'grid-line' }, svg);
     el('text', { x: m.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }, svg).textContent = fmt(t);
   });
-  if (xFormat) {
+  if (xFormat && points.length <= 14) {
+    // Few points: label the points themselves, thinned to fit.
+    const stride = Math.ceil(points.length / Math.max(2, Math.floor(iw / 60)));
+    points.forEach((p, i) => {
+      if (i % stride && i !== points.length - 1) return;
+      const anchor = points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle';
+      el('text', { x: X(+p.x), y: h - 4, 'text-anchor': anchor }, svg).textContent = xFormat(+p.x);
+    });
+  } else if (xFormat) {
     const n = Math.max(2, Math.min(6, Math.floor(iw / 70)));
     for (let i = 0; i <= n; i++) {
       const v = x0 + (i / n) * (x1 - x0);
@@ -127,12 +153,13 @@ export function line(container, points, { color, label = 'Line', unit = '', xFor
   el('path', { d, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
   const last = points[points.length - 1];
   el('circle', { cx: X(+last.x), cy: Y(last.y), r: 4, fill: color, stroke: css('--surface-1'), 'stroke-width': 2 }, svg);
-  if (!refs.length) el('text', { x: X(+last.x) + 8, y: Y(last.y) + 4, style: 'fill:var(--text-primary);font-weight:600' }, svg).textContent = fmt(last.y);
+  if (endLabel && !refs.length) el('text', { x: X(+last.x) + 8, y: Y(last.y) + 4, style: 'fill:var(--text-primary);font-weight:600' }, svg).textContent = fmt(last.y);
 
   const xh = el('line', { y1: m.t, y2: m.t + ih, class: 'xhair', visibility: 'hidden' }, svg);
   const dot = el('circle', { r: 4, fill: color, stroke: css('--surface-1'), 'stroke-width': 2, visibility: 'hidden' }, svg);
-  const hit = el('rect', { x: m.l, y: m.t, width: iw, height: ih, class: 'hit' }, svg);
-  hit.addEventListener('pointermove', e => {
+  const hit = el('rect', { x: m.l, y: m.t, width: iw, height: ih, class: 'hit' + (onPick ? ' pick' : '') }, svg);
+  let pick = null;
+  const track = e => {
     const rect = svg.getBoundingClientRect();
     const px = (e.clientX - rect.left) * (w / rect.width);
     const v = x0 + ((px - m.l) / iw) * (x1 - x0);
@@ -141,8 +168,12 @@ export function line(container, points, { color, label = 'Line', unit = '', xFor
     const cx = X(+best.x), cy = Y(best.y);
     xh.setAttribute('x1', cx); xh.setAttribute('x2', cx); xh.setAttribute('visibility', 'visible');
     dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
-    showTip(e, `<div class="t-h">${xFormat ? xFormat(+best.x) : best.x}</div><div class="t-row"><i style="background:${color}"></i><b>${fmt(best.y)}</b>&nbsp;${unit}</div>`);
-  });
+    pick = best;
+    showTip(e, `<div class="t-h">${(tipFormat || xFormat || String)(+best.x)}</div><div class="t-row"><i style="background:${color}"></i><b>${fmt(best.y)}</b>&nbsp;${unit}</div>`);
+  };
+  hit.addEventListener('pointermove', track);
+  hit.addEventListener('pointerdown', track);
+  if (onPick) hit.addEventListener('click', e => { track(e); hideTip(); if (pick) onPick(pick); });
   hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); hideTip(); });
 }
 

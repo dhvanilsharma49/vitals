@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -14,10 +14,14 @@
 <body>
   <div class="app viz-root">
     <header class="topbar">
-      <div>
-        <h1 class="brand">Vitals</h1>
-        <p class="subtle" id="today-label">Today</p>
-      </div>
+      <h1 class="brand">Vitals</h1>
+      <nav class="tabs" id="tabs" aria-label="Sections">
+        <a href="#/overview" data-tab="overview"><span aria-hidden="true">◎</span>Overview</a>
+        <a href="#/activity" data-tab="activity"><span aria-hidden="true">⚑</span>Activity</a>
+        <a href="#/sleep" data-tab="sleep"><span aria-hidden="true">☾</span>Sleep</a>
+        <a href="#/heart" data-tab="heart"><span aria-hidden="true">♥</span>Heart</a>
+        <a href="#/recovery" data-tab="recovery"><span aria-hidden="true">↻</span>Recovery</a>
+      </nav>
       <div class="topbar-right">
         <span class="status-pill" id="live-pill"><span class="dot"></span><span id="live-text">Connecting…</span></span>
         <button class="icon-btn" id="theme-btn" aria-label="Toggle light and dark theme" title="Theme">◐</button>
@@ -26,7 +30,7 @@
     </header>
 
     <div class="banner hidden" id="demo-banner" role="note">
-      <strong>Demo data (simulated).</strong> These numbers are generated for preview and tick up live so you can see real-time updates. Add your Supabase details in <code>js/config.js</code> to show your own data.
+      <strong>Demo data (simulated).</strong> About 13 months of generated history; today ticks up live so you can see real-time updates. Add your Supabase details in <code>js/config.js</code> to show your own data.
     </div>
 
     <section class="card signin hidden" id="signin-card">
@@ -39,74 +43,65 @@
       <p class="subtle" id="signin-msg" aria-live="polite"></p>
     </section>
 
-    <main class="grid hidden" id="dashboard">
-      <!-- Scores -->
+    <!-- Period bar: shared by every tab -->
+    <div class="period-bar hidden" id="period-bar">
+      <div class="seg" role="tablist" aria-label="Period" id="period-seg">
+        <button role="tab" data-period="day">D</button>
+        <button role="tab" data-period="week">W</button>
+        <button role="tab" data-period="month">M</button>
+        <button role="tab" data-period="year">Y</button>
+      </div>
+      <div class="pnav">
+        <button class="icon-btn" id="prev-btn" aria-label="Previous period">‹</button>
+        <span class="plabel" id="period-label" aria-live="polite"></span>
+        <button class="icon-btn" id="next-btn" aria-label="Next period">›</button>
+      </div>
+      <button class="chip hidden" id="today-btn">Today</button>
+    </div>
+
+    <!-- Overview: one day at a time -->
+    <main class="grid hidden swipe" id="view-overview">
       <section class="card span-12 scores" aria-labelledby="scores-h">
-        <h2 id="scores-h" class="sr-only">Today's scores</h2>
-        <div class="score score-hero" id="score-readiness"></div>
-        <div class="score" id="score-sleep"></div>
-        <div class="score" id="score-drain"></div>
+        <h2 id="scores-h" class="sr-only">Scores</h2>
+        <a class="score score-hero" id="score-readiness" href="#/recovery"></a>
+        <a class="score" id="score-sleep" href="#/sleep"></a>
+        <a class="score" id="score-drain" href="#/recovery"></a>
       </section>
 
-      <!-- Stat tiles -->
       <section class="tiles span-12" id="tiles" aria-label="Key metrics"></section>
 
-      <!-- Steps by hour -->
       <section class="card span-7">
-        <div class="card-head">
-          <h2>Steps by hour</h2>
-          <span class="subtle" id="steps-hour-sub"></span>
-        </div>
+        <div class="card-head"><h2><a href="#/activity">Steps by hour</a></h2><span class="subtle" id="steps-hour-sub"></span></div>
         <div class="chart" id="chart-steps-hour" style="--h:220px"></div>
         <details class="table-view" id="table-steps-hour"><summary>View as table</summary></details>
       </section>
 
-      <!-- Insights -->
       <section class="card span-5">
         <div class="card-head"><h2>Insights</h2></div>
         <ul class="insights" id="insights"></ul>
       </section>
 
-      <!-- Heart rate -->
       <section class="card span-7">
-        <div class="card-head">
-          <h2>Heart rate today</h2>
-          <span class="subtle" id="hr-sub"></span>
-        </div>
+        <div class="card-head"><h2><a href="#/heart">Heart rate</a></h2><span class="subtle" id="hr-sub"></span></div>
         <div class="chart" id="chart-hr" style="--h:220px"></div>
         <details class="table-view" id="table-hr"><summary>View as table</summary></details>
       </section>
 
-      <!-- Sleep -->
       <section class="card span-5">
-        <div class="card-head">
-          <h2>Last night's sleep</h2>
-          <span class="subtle" id="sleep-sub"></span>
-        </div>
+        <div class="card-head"><h2><a href="#/sleep">Sleep</a></h2><span class="subtle" id="sleep-sub"></span></div>
         <div class="chart" id="chart-hypno" style="--h:150px"></div>
         <div id="sleep-split" class="split"></div>
         <details class="table-view" id="table-sleep"><summary>View as table</summary></details>
       </section>
 
-      <!-- Weekly activity -->
       <section class="card span-6">
-        <div class="card-head">
-          <h2>Steps, last 7 days</h2>
-          <span class="subtle" id="week-sub"></span>
-        </div>
+        <div class="card-head"><h2><a href="#/activity/week">Steps, 7 days</a></h2><span class="subtle" id="week-sub"></span></div>
         <div class="chart" id="chart-week" style="--h:200px"></div>
         <details class="table-view" id="table-week"><summary>View as table</summary></details>
       </section>
 
-      <!-- Trends: small multiples, never a dual axis -->
       <section class="card span-6">
-        <div class="card-head">
-          <h2>30-day trends</h2>
-          <div class="seg" role="tablist" aria-label="Trend range">
-            <button role="tab" aria-selected="false" data-range="7">7D</button>
-            <button role="tab" aria-selected="true" data-range="30">30D</button>
-          </div>
-        </div>
+        <div class="card-head"><h2><a href="#/heart/month">30-day trends</a></h2></div>
         <h3 class="mini-h">HRV <span class="subtle">ms</span></h3>
         <div class="chart" id="chart-hrv" style="--h:110px"></div>
         <h3 class="mini-h">Resting heart rate <span class="subtle">bpm</span></h3>
@@ -114,6 +109,9 @@
         <details class="table-view" id="table-trends"><summary>View as table</summary></details>
       </section>
     </main>
+
+    <!-- Detail tabs: Activity / Sleep / Heart / Recovery, any period -->
+    <main class="grid hidden swipe" id="view-detail"></main>
 
     <footer class="foot subtle" id="foot"></footer>
   </div>

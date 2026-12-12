@@ -1,18 +1,20 @@
-// Simulated data for previewing the dashboard. Everything here is generated.
-// The page shows a "Demo data (simulated)" banner whenever this source is active.
+// Simulated data for previewing the dashboard: about 13 months of history plus a live "today".
+// Everything here is generated. The page shows a "Demo data (simulated)" banner while it is active.
+import { iso, parse, addDays } from './periods.js';
+
+const HISTORY_DAYS = 400;
 
 function rng(seed) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
-const iso = (d) => d.toLocaleDateString('en-CA');
+const hash = (str) => { let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
-function makeSleep(r, wakeDay) {
-  const start = new Date(wakeDay); start.setDate(start.getDate() - 1);
-  start.setHours(22, 50 + Math.round(r() * 70), 0, 0);
+function makeSleep(r, wakeDate) {
+  const start = parse(wakeDate); start.setDate(start.getDate() - 1);
+  start.setHours(22, 40 + Math.round(r() * 80), 0, 0);
   let t = +start;
-  const totalMin = 400 + r() * 110;
-  const end = t + totalMin * 60000;
+  const end = t + (390 + r() * 120) * 60000;
   const stages = [];
   const push = (stage, min) => { const s = t; t = Math.min(end, t + min * 60000); if (t > s) stages.push({ stage, start: new Date(s), end: new Date(t) }); };
   push('awake', 6 + r() * 10);
@@ -30,74 +32,90 @@ function makeSleep(r, wakeDay) {
   return { start: stages[0].start, end: stages[stages.length - 1].end, stages };
 }
 
-function stepCurve(h) {
-  // Typical daily rhythm: commute bumps, lunch walk, evening gym.
-  const w = [0, 0, 0, 0, 0, 0.1, 0.5, 1.4, 1.6, 0.8, 0.7, 0.9, 1.5, 1.1, 0.7, 0.8, 0.9, 1.6, 1.9, 1.3, 0.9, 0.5, 0.2, 0.05];
-  return w[h];
+// Typical daily rhythm: commute bumps, lunch walk, evening gym.
+const CURVE = [0, 0, 0, 0, 0, 0.1, 0.5, 1.4, 1.6, 0.8, 0.7, 0.9, 1.5, 1.1, 0.7, 0.8, 0.9, 1.6, 1.9, 1.3, 0.9, 0.5, 0.2, 0.05];
+const CURVE_TOTAL = CURVE.reduce((a, b) => a + b, 0);
+
+function makeDay(date) {
+  const r = rng(hash(date));
+  const d = parse(date);
+  const dayIdx = Math.floor(+d / 86400000);
+  const weekend = [0, 6].includes(d.getDay());
+  const fitness = Math.sin(dayIdx / 9) * 0.5 + 0.5;            // multi-week training cycles
+  const season = Math.cos(((d.getMonth() + 0.5) / 12) * 2 * Math.PI); // fewer steps in winter
+  return {
+    date,
+    steps: Math.max(1500, Math.round((weekend ? 6800 : 9000) + r() * 5000 + fitness * 1500 - season * 1200)),
+    active_kcal: Math.round(360 + r() * 420 + fitness * 60),
+    active_min: Math.round(22 + r() * 65 + fitness * 8),
+    resting_hr: Math.round(57 + r() * 6 - fitness * 3 + Math.max(0, season) * 1.5),
+    hrv: Math.round(47 + r() * 18 + fitness * 8),
+    sleep: makeSleep(r, date),
+  };
+}
+
+function makeIntraday(day, upTo) {
+  const r = rng(hash(day.date + '/intraday'));
+  const last = upTo ? upTo.getHours() : 23;
+  const raw = CURVE.map((w, h) => (h > last ? 0 : w * (0.7 + r() * 0.6)));
+  const scale = day.steps / (raw.reduce((a, b) => a + b, 0) || 1);
+  const stepsByHour = raw.map(v => Math.round(v * scale));
+  const hr = [];
+  const mid = parse(day.date); mid.setHours(0, 0, 0, 0);
+  const end = upTo ? +upTo : +mid + 86400000 - 1;
+  for (let t = +mid; t <= end; t += 5 * 60000) {
+    const h = new Date(t).getHours();
+    const asleep = h < 7 || h >= 23;
+    const base = asleep ? day.resting_hr - 2 : day.resting_hr + 12;
+    hr.push({ x: new Date(t), y: Math.round(base + CURVE[h] * 14 * r() + r() * 6) });
+  }
+  return { stepsByHour, hr };
 }
 
 export function createDemoSource() {
-  const r = rng(20261212);
   const now = new Date();
+  const today = iso(now);
   const days = [];
-  for (let i = 30; i >= 0; i--) {
-    const d = new Date(now); d.setDate(d.getDate() - i); d.setHours(12, 0, 0, 0);
-    const weekend = [0, 6].includes(d.getDay());
-    const fitness = Math.sin(i / 5) * 0.5 + 0.5;
-    days.push({
-      date: iso(d),
-      steps: Math.round((weekend ? 6500 : 9000) + r() * 5000 + fitness * 1500),
-      active_kcal: Math.round(380 + r() * 420),
-      active_min: Math.round(25 + r() * 65),
-      resting_hr: Math.round(58 + r() * 6 - fitness * 3),
-      hrv: Math.round(48 + r() * 18 + fitness * 8),
-      sleep: makeSleep(r, d),
-    });
-  }
+  for (let i = HISTORY_DAYS - 1; i >= 0; i--) days.push(makeDay(addDays(today, -i)));
 
-  // Today is partial: scale totals to the current time of day.
-  const today = days[days.length - 1];
-  const hourNow = now.getHours();
-  const target = today.steps;
-  const curveTotal = Array.from({ length: 24 }, (_, h) => stepCurve(h)).reduce((a, b) => a + b, 0);
-  const stepsByHour = Array.from({ length: 24 }, (_, h) => {
-    if (h > hourNow) return 0;
-    const v = (stepCurve(h) / curveTotal) * target * (0.7 + r() * 0.6);
-    return Math.round(h === hourNow ? v * (now.getMinutes() / 60) : v);
-  });
-  const frac = (hourNow + now.getMinutes() / 60) / 24;
-  today.steps = stepsByHour.reduce((a, b) => a + b, 0);
-  today.active_kcal = Math.round(today.active_kcal * frac);
-  today.active_min = Math.round(today.active_min * frac);
+  // Today is partial: scale totals to the time of day so far.
+  const t = days[days.length - 1];
+  const frac = (now.getHours() + now.getMinutes() / 60) / 24;
+  const full = t.steps;
+  const curveSoFar = CURVE.slice(0, now.getHours()).reduce((a, b) => a + b, 0) + CURVE[now.getHours()] * (now.getMinutes() / 60);
+  t.steps = Math.round(full * curveSoFar / CURVE_TOTAL);
+  t.active_kcal = Math.round(t.active_kcal * frac);
+  t.active_min = Math.round(t.active_min * frac);
+  const live = makeIntraday(t, now);
 
-  // Heart rate every 5 minutes since midnight.
-  const hr = [];
-  const mid = new Date(now); mid.setHours(0, 0, 0, 0);
-  for (let t = +mid; t <= +now; t += 5 * 60000) {
-    const h = new Date(t).getHours();
-    const asleep = h < 7;
-    const base = asleep ? today.resting_hr - 2 : today.resting_hr + 12;
-    const act = stepCurve(h) * 14 * r();
-    hr.push({ x: new Date(t), y: Math.round(base + act + r() * 6) });
-  }
-
-  const state = { mode: 'demo', days, stepsByHour, hr, updatedAt: new Date() };
+  const cache = new Map();
+  const r = rng(7);
+  let emit = () => {};
+  const snapshot = () => ({ mode: 'demo', days, today: live, updatedAt: new Date() });
 
   return {
     mode: 'demo',
+    async intraday(date) {
+      if (date === today) return live;
+      if (!cache.has(date)) {
+        const day = days.find(d => d.date === date);
+        cache.set(date, day ? makeIntraday(day) : { stepsByHour: Array(24).fill(0), hr: [] });
+      }
+      return cache.get(date);
+    },
     async start(onData) {
-      onData(structuredClone(state));
+      emit = onData;
+      emit(snapshot());
       // Simulated "live" ticks so the real-time wiring can be seen working.
       setInterval(() => {
         const n = new Date();
         const add = Math.round(r() * 60);
-        state.stepsByHour[n.getHours()] += add;
-        today.steps += add;
-        if (r() < 0.4) { today.active_kcal += 1; }
-        const lastHr = state.hr[state.hr.length - 1];
-        if (n - lastHr.x > 60000) state.hr.push({ x: n, y: Math.round(today.resting_hr + 10 + r() * 20) });
-        state.updatedAt = n;
-        onData(structuredClone(state));
+        live.stepsByHour[n.getHours()] += add;
+        t.steps += add;
+        if (r() < 0.4) t.active_kcal += 1;
+        const lastHr = live.hr[live.hr.length - 1];
+        if (!lastHr || n - lastHr.x > 60000) live.hr.push({ x: n, y: Math.round(t.resting_hr + 10 + r() * 20) });
+        emit(snapshot());
       }, 4000);
     },
   };

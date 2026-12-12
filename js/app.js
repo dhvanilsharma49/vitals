@@ -2,16 +2,40 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, STEP_GOAL, ACTIVE_KCAL_GOAL, ACTIVE_MI
 import { createDemoSource } from './data-demo.js';
 import * as C from './charts.js';
 import * as S from './scores.js';
+import { bounds, shift, label as periodLabel, todayIso, addDays, parse } from './periods.js';
+import { renderDetail } from './detail.js';
 
 const $ = (id) => document.getElementById(id);
 const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (h) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
-const dayLabel = (iso) => new Date(iso + 'T12:00').toLocaleDateString([], { weekday: 'short' });
-const shortDate = (iso) => new Date(iso + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' });
+const dayLabel = (iso) => parse(iso).toLocaleDateString([], { weekday: 'short' });
+const shortDate = (iso) => parse(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
 const hm = (min) => `${Math.floor(min / 60)}h ${Math.round(min % 60)}m`;
 
-let state = null;
-let trendRange = 30;
+const ctx = { data: null, scores: [], idx: new Map(), source: null, go };
+let route = { tab: 'overview', period: 'day', date: todayIso() };
+let renderToken = 0;
+
+/* ---------- Routing: #/tab/period/date ---------- */
+const TABS = ['overview', 'activity', 'sleep', 'heart', 'recovery'];
+const PERIODS = ['day', 'week', 'month', 'year'];
+function parseHash() {
+  const [tab, period, date] = location.hash.replace(/^#\/?/, '').split('/');
+  const t = TABS.includes(tab) ? tab : 'overview';
+  const p = t === 'overview' ? 'day' : PERIODS.includes(period) ? period : (sessionStorage.getItem('period') || 'week');
+  let d = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : route.date || todayIso();
+  if (d > todayIso()) d = todayIso();
+  return { tab: t, period: p, date: d };
+}
+function go(next, dir = 0) {
+  const r = { ...route, ...next };
+  if (r.tab === 'overview') r.period = 'day';
+  const hash = `#/${r.tab}/${r.period}/${r.date}`;
+  slideDir = dir;
+  if (location.hash === hash) show(); else location.hash = hash;
+}
+let slideDir = 0;
+addEventListener('hashchange', () => show());
 
 /* ---------- Theme toggle (wins over OS setting both ways) ---------- */
 const savedTheme = localStorage.getItem('theme');
@@ -22,159 +46,232 @@ $('theme-btn').addEventListener('click', () => {
   const next = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   localStorage.setItem('theme', next);
-  if (state) render(state);
+  show();
 });
-
-document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-selected', x === b));
-  trendRange = Number(b.dataset.range);
-  if (state) renderTrends(state);
-}));
 
 function setStatus(kind, text) {
   const pill = $('live-pill');
   pill.classList.remove('live', 'demo');
-  if (kind === 'live') pill.classList.add('live');
-  if (kind === 'demo') pill.classList.add('demo');
+  if (kind) pill.classList.add(kind);
   $('live-text').textContent = text;
 }
 
-/* ---------- Rendering ---------- */
-function render(s) {
-  state = s;
-  const days = s.days;
-  const today = days[days.length - 1];
-  const yesterday = days[days.length - 2];
-  const base = S.baselines(days);
-  const sleepScore = S.sleepScore(today.sleep, base);
-  const readiness = S.readinessScore(today, yesterday, base, sleepScore);
-  const drain = S.drainScore(today);
+/* ---------- Period bar ---------- */
+document.querySelectorAll('#period-seg button').forEach(b => b.addEventListener('click', () => {
+  sessionStorage.setItem('period', b.dataset.period);
+  go({ period: b.dataset.period });
+}));
+const canGo = (dir) => {
+  if (!ctx.data) return false;
+  const n = shift(route.period, route.date, dir);
+  const { start, end } = bounds(route.period, n);
+  return dir > 0 ? start <= todayIso() : end >= ctx.data.days[0].date;
+};
+function step(dir) {
+  if (!canGo(dir)) return;
+  let n = shift(route.period, route.date, dir);
+  if (n > todayIso()) n = todayIso();
+  go({ date: n }, dir);
+}
+$('prev-btn').addEventListener('click', () => step(-1));
+$('next-btn').addEventListener('click', () => step(1));
+$('today-btn').addEventListener('click', () => go({ date: todayIso() }));
+addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea')) return;
+  if (e.key === 'ArrowLeft') step(-1);
+  if (e.key === 'ArrowRight') step(1);
+});
+// Swipe left/right on phones and iPads.
+for (const el of document.querySelectorAll('.swipe')) {
+  let sx = 0, sy = 0, st = 0;
+  el.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, { passive: true });
+  el.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 60 && Math.abs(dy) < 50 && Date.now() - st < 600) step(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
 
-  $('today-label').textContent = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+function updatePeriodBar() {
+  $('period-bar').classList.remove('hidden');
+  $('period-seg').classList.toggle('hidden', route.tab === 'overview');
+  document.querySelectorAll('#period-seg button').forEach(b => b.setAttribute('aria-selected', b.dataset.period === route.period));
+  $('period-label').textContent = periodLabel(route.period, route.date);
+  $('prev-btn').disabled = !canGo(-1);
+  $('next-btn').disabled = !canGo(1);
+  const { start, end } = bounds(route.period, route.date);
+  const t = todayIso();
+  $('today-btn').classList.toggle('hidden', start <= t && t <= end);
+  document.querySelectorAll('#tabs a').forEach(a => {
+    const tab = a.dataset.tab;
+    a.href = tab === 'overview' ? `#/overview/day/${route.date}` : `#/${tab}/${route.tab === 'overview' ? (sessionStorage.getItem('period') || 'week') : route.period}/${route.date}`;
+    if (tab === route.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+
+/* ---------- Data ---------- */
+function onData(data) {
+  const firstLoad = !ctx.data;
+  ctx.data = data;
+  ctx.scores = S.computeAll(data.days);
+  ctx.idx = new Map(data.days.map((d, i) => [d.date, i]));
+  $('foot').textContent = data.updatedAt ? `Last update ${time(data.updatedAt)}` : 'Waiting for first sync';
+  // Live updates only redraw a view that includes today; past periods stay put while you read them.
+  const { start, end } = bounds(route.period, route.date);
+  const t = todayIso();
+  if (firstLoad || (start <= t && t <= end)) show({ quiet: !firstLoad });
+}
+
+async function show({ quiet = false } = {}) {
+  route = parseHash();
+  if (!ctx.data) return;
+  updatePeriodBar();
+  const token = ++renderToken;
+  const view = route.tab === 'overview' ? $('view-overview') : $('view-detail');
+  $('view-overview').classList.toggle('hidden', route.tab !== 'overview');
+  $('view-detail').classList.toggle('hidden', route.tab === 'overview');
+  if (!quiet) C.hideTip();
+  if (route.tab === 'overview') await renderOverview(route.date, token);
+  else await renderDetail({ ...ctx, token }, route.tab, route.period, route.date, $('view-detail'));
+  if (slideDir && !quiet) {
+    view.classList.remove('slide-left', 'slide-right');
+    void view.offsetWidth;
+    view.classList.add(slideDir > 0 ? 'slide-left' : 'slide-right');
+    slideDir = 0;
+  }
+}
+
+/* ---------- Overview (one day) ---------- */
+async function renderOverview(date, token) {
+  const i = ctx.idx.get(date);
+  const days = ctx.data.days;
+  const day = i != null ? days[i] : { date, steps: null, active_kcal: null, active_min: null, resting_hr: null, hrv: null, sleep: null };
+  const sc = i != null ? ctx.scores[i] : { sleep: null, readiness: { score: null, parts: [] }, drain: null, base: {} };
+  const base = sc.base;
+  const isToday = date === todayIso();
+  const link = (tab) => `#/${tab}/day/${date}`;
 
   // Scores (one hero figure: readiness)
   const statusColor = (st) => (st === 'none' ? 'var(--axis)' : C.css('--' + st));
-  const rs = S.readinessState(readiness.score);
-  const topWhy = readiness.parts.slice().sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 2)
+  const rd = sc.readiness;
+  const rs = S.readinessState(rd.score);
+  const topWhy = rd.parts.slice().sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 2)
     .map(p => `${p.name} ${p.delta >= 0 ? '+' : ''}${Math.round(p.delta)}`).join(' · ');
-  $('score-readiness').innerHTML = `${C.ring(readiness.score, 100, statusColor(rs.status), 112, 11)}
-    <div><div class="label">Readiness</div><div class="value">${readiness.score}</div>
+  $('score-readiness').href = link('recovery');
+  $('score-readiness').innerHTML = `${C.ring(rd.score ?? 0, 100, statusColor(rs.status), 112, 11)}
+    <div><div class="label">Readiness</div><div class="value">${rd.score ?? '–'}</div>
     <div class="state"><i style="background:${statusColor(rs.status)}"></i>${rs.word}</div>
     <div class="why">${topWhy}</div></div>`;
-  const ss = S.sleepState(sleepScore);
-  $('score-sleep').innerHTML = `${C.ring(sleepScore ?? 0, 100, statusColor(ss.status))}
-    <div><div class="label">Sleep</div><div class="value">${sleepScore ?? '–'}</div>
+  const ss = S.sleepState(sc.sleep);
+  $('score-sleep').href = link('sleep');
+  $('score-sleep').innerHTML = `${C.ring(sc.sleep ?? 0, 100, statusColor(ss.status))}
+    <div><div class="label">Sleep</div><div class="value">${sc.sleep ?? '–'}</div>
     <div class="state"><i style="background:${statusColor(ss.status)}"></i>${ss.word}</div>
-    <div class="why">${today.sleep ? hm(S.sleepMinutes(today.sleep)) + ' asleep' : ''}</div></div>`;
-  $('score-drain').innerHTML = `${C.ring(drain, 100, C.css('--series-2'))}
-    <div><div class="label">Drain</div><div class="value">${drain}</div>
-    <div class="state">${S.drainState(drain)}</div>
-    <div class="why">${today.active_min} active min · ${C.fmt(today.active_kcal)} kcal</div></div>`;
+    <div class="why">${day.sleep ? hm(S.sleepMinutes(day.sleep)) + ' asleep' : ''}</div></div>`;
+  $('score-drain').href = link('activity');
+  $('score-drain').innerHTML = `${C.ring(sc.drain ?? 0, 100, C.css('--series-2'))}
+    <div><div class="label">Drain</div><div class="value">${sc.drain ?? '–'}</div>
+    <div class="state">${S.drainState(sc.drain)}</div>
+    <div class="why">${day.active_min ?? '–'} active min · ${C.fmt(day.active_kcal)} kcal</div></div>`;
 
-  // Stat tiles
-  const last7 = days.slice(-8, -1);
-  const tile = (label, value, unit, opts = {}) => {
-    const meter = opts.goal ? `<div class="meter" style="background:color-mix(in srgb, var(--series-1) 18%, transparent)"><span style="width:${Math.min(100, value / opts.goal * 100)}%;background:var(--series-1)"></span></div>` : '';
-    return `<div class="tile"><div class="label">${label}</div>
+  // Stat tiles: each opens its tab on this day
+  const tile = (label, value, unit, href, opts = {}) => {
+    const meter = opts.goal ? `<div class="meter" style="background:color-mix(in srgb, var(--series-1) 18%, transparent)"><span style="width:${Math.min(100, (value || 0) / opts.goal * 100)}%;background:var(--series-1)"></span></div>` : '';
+    return `<a class="tile" href="${href}"><div class="label">${label}</div>
       <div class="value">${C.fmt(value)}<span class="unit">${unit}</span></div>
       <div class="delta ${opts.good ? 'good' : ''}">${opts.delta || '&nbsp;'}</div>
-      ${meter}${opts.spark ? C.sparkline(opts.spark, C.css('--series-1')) : ''}</div>`;
+      ${meter}${opts.spark ? C.sparkline(opts.spark, C.css('--series-1')) : ''}</a>`;
   };
   const vsBase = (v, b, lowerIsBetter, unit) => {
     if (!v || !b) return { delta: '' };
     const d = Math.round(v - b);
-    const good = lowerIsBetter ? d < 0 : d > 0;
-    return { delta: `${d > 0 ? '+' : ''}${d}${unit} vs 30-day avg`, good };
+    return { delta: `${d > 0 ? '+' : ''}${d}${unit} vs 30-day avg`, good: lowerIsBetter ? d < 0 : d > 0 };
   };
-  const hrvD = vsBase(today.hrv, base.hrv, false, ' ms');
-  const rhrD = vsBase(today.resting_hr, base.rhr, true, ' bpm');
+  const recent = days.slice(Math.max(0, (i ?? 0) - 11), (i ?? 0) + 1);
   $('tiles').innerHTML = [
-    tile('Steps', today.steps, '', { goal: STEP_GOAL, delta: `${Math.round(today.steps / STEP_GOAL * 100)}% of ${C.fmt(STEP_GOAL)} goal` }),
-    tile('Active calories', today.active_kcal, 'kcal', { goal: ACTIVE_KCAL_GOAL, delta: `Goal ${ACTIVE_KCAL_GOAL}` }),
-    tile('Active minutes', today.active_min, 'min', { goal: ACTIVE_MIN_GOAL, delta: `Goal ${ACTIVE_MIN_GOAL}` }),
-    tile('HRV', today.hrv, 'ms', { ...hrvD, spark: days.slice(-12).map(d => d.hrv).filter(Boolean) }),
-    tile('Resting HR', today.resting_hr, 'bpm', { ...rhrD, spark: days.slice(-12).map(d => d.resting_hr).filter(Boolean) }),
+    tile('Steps', day.steps, '', link('activity'), { goal: STEP_GOAL, delta: day.steps != null ? `${Math.round(day.steps / STEP_GOAL * 100)}% of ${C.fmt(STEP_GOAL)} goal` : '' }),
+    tile('Active calories', day.active_kcal, 'kcal', link('activity'), { goal: ACTIVE_KCAL_GOAL, delta: `Goal ${ACTIVE_KCAL_GOAL}` }),
+    tile('Active minutes', day.active_min, 'min', link('activity'), { goal: ACTIVE_MIN_GOAL, delta: `Goal ${ACTIVE_MIN_GOAL}` }),
+    tile('HRV', day.hrv, 'ms', link('heart'), { ...vsBase(day.hrv, base.hrv, false, ' ms'), spark: recent.map(d => d.hrv).filter(Boolean) }),
+    tile('Resting HR', day.resting_hr, 'bpm', link('heart'), { ...vsBase(day.resting_hr, base.rhr, true, ' bpm'), spark: recent.map(d => d.resting_hr).filter(Boolean) }),
   ].join('');
 
-  // Steps by hour (single series, no legend)
-  const nowH = new Date().getHours();
-  C.columns($('chart-steps-hour'), s.stepsByHour.map((v, h) => ({
-    label: hourLabel(h), value: v,
-    tip: `<div class="t-h">${hourLabel(h)}–${hourLabel((h + 1) % 24)}</div><div class="t-row"><i style="background:${C.css('--series-1')}"></i><b>${C.fmt(v)}</b>&nbsp;steps</div>`,
-  })), { color: C.css('--series-1'), highlight: nowH, label: 'Steps per hour today', tickEvery: innerWidth < 640 ? 6 : 3 });
-  $('steps-hour-sub').textContent = `${C.fmt(today.steps)} so far`;
-  C.table($('table-steps-hour'), ['Hour', 'Steps'], s.stepsByHour.map((v, h) => [hourLabel(h), C.fmt(v)]));
-
-  // Heart rate
-  if (s.hr.length) {
-    const ys = s.hr.map(p => p.y);
-    C.line($('chart-hr'), s.hr, { color: C.css('--series-1'), unit: 'bpm', label: 'Heart rate today', xFormat: time,
-      refs: today.resting_hr ? [{ value: today.resting_hr, label: 'Resting' }] : [] });
-    $('hr-sub').textContent = `${Math.min(...ys)}–${Math.max(...ys)} bpm`;
-    C.table($('table-hr'), ['Time', 'bpm'], s.hr.map(p => [time(p.x), p.y]));
-  } else {
-    $('chart-hr').innerHTML = '<p class="subtle">No heart-rate samples yet today.</p>';
-  }
-
-  // Sleep
-  if (today.sleep) {
-    C.hypnogram($('chart-hypno'), today.sleep.stages, { timeFormat: time });
-    const m = S.stageMinutes(today.sleep);
+  // Sleep (the night that ended this morning)
+  if (day.sleep) {
+    C.hypnogram($('chart-hypno'), day.sleep.stages, { timeFormat: time });
+    const m = S.stageMinutes(day.sleep);
     C.segmented($('sleep-split'), C.STAGES.map(st => ({ ...st, value: m[st.key], display: hm(m[st.key]) })));
-    $('sleep-sub').textContent = `${time(today.sleep.start)} – ${time(today.sleep.end)}`;
+    $('sleep-sub').textContent = `${time(day.sleep.start)} – ${time(day.sleep.end)}`;
     C.table($('table-sleep'), ['Stage', 'Start', 'End', 'Minutes'],
-      today.sleep.stages.map(x => [C.STAGES.find(s => s.key === x.stage)?.name || x.stage, time(x.start), time(x.end), Math.round((x.end - x.start) / 60000)]));
+      day.sleep.stages.map(x => [C.STAGES.find(s => s.key === x.stage)?.name || x.stage, time(x.start), time(x.end), Math.round((x.end - x.start) / 60000)]));
   } else {
-    $('chart-hypno').innerHTML = '<p class="subtle">No sleep recorded last night.</p>';
+    $('chart-hypno').innerHTML = '<p class="subtle">No sleep recorded.</p>';
     $('sleep-split').innerHTML = '';
+    $('sleep-sub').textContent = '';
   }
 
-  // Week
-  const week = days.slice(-7);
-  C.columns($('chart-week'), week.map(d => ({
-    label: dayLabel(d.date), value: d.steps,
-    tip: `<div class="t-h">${shortDate(d.date)}</div><div class="t-row"><i style="background:${C.css('--series-1')}"></i><b>${C.fmt(d.steps)}</b>&nbsp;steps</div>`,
-  })), { color: C.css('--series-1'), highlight: 6, ref: { value: STEP_GOAL, label: 'Goal' }, label: 'Steps per day, last 7 days' });
-  const avg7 = Math.round(last7.reduce((a, d) => a + d.steps, 0) / last7.length);
-  $('week-sub').textContent = `${C.fmt(avg7)} avg`;
-  C.table($('table-week'), ['Day', 'Steps', 'Active kcal', 'Active min'], week.map(d => [shortDate(d.date), C.fmt(d.steps), d.active_kcal, d.active_min]));
+  // 7 days ending on this day; tap a bar to jump to it
+  const week = Array.from({ length: 7 }, (_, k) => addDays(date, k - 6)).map(d => ({ date: d, day: days[ctx.idx.get(d)] }));
+  const blue = C.css('--series-1');
+  C.columns($('chart-week'), week.map(w => ({
+    label: dayLabel(w.date), value: w.day?.steps ?? null,
+    tip: `<div class="t-h">${shortDate(w.date)}</div><div class="t-row"><i style="background:${blue}"></i><b>${C.fmt(w.day?.steps)}</b>&nbsp;steps</div>`,
+  })), { color: blue, highlight: 6, ref: { value: STEP_GOAL, label: 'Goal' }, label: 'Steps per day, 7 days', onPick: k => go({ date: week[k].date }) });
+  const wv = week.map(w => w.day?.steps).filter(v => v != null);
+  $('week-sub').textContent = wv.length ? `${C.fmt(Math.round(wv.reduce((a, b) => a + b, 0) / wv.length))} avg` : '';
+  C.table($('table-week'), ['Day', 'Steps', 'Active kcal', 'Active min'], week.map(w => [shortDate(w.date), C.fmt(w.day?.steps), w.day?.active_kcal ?? '–', w.day?.active_min ?? '–']));
 
-  renderTrends(s);
+  // 30 days ending on this day
+  const span = days.slice(Math.max(0, (i ?? days.length - 1) - 29), (i ?? days.length - 1) + 1);
+  const pts = (key) => span.filter(d => d[key]).map(d => ({ x: parse(d.date), y: d[key], date: d.date }));
+  const xf = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  C.line($('chart-hrv'), pts('hrv'), { color: blue, unit: 'ms', label: 'HRV trend', xFormat: xf, onPick: p => go({ date: p.date }) });
+  C.line($('chart-rhr'), pts('resting_hr'), { color: blue, unit: 'bpm', label: 'Resting heart rate trend', xFormat: xf, onPick: p => go({ date: p.date }) });
+  C.table($('table-trends'), ['Date', 'HRV (ms)', 'Resting HR (bpm)'], span.map(d => [shortDate(d.date), d.hrv ?? '–', d.resting_hr ?? '–']));
 
-  // Insights
-  $('insights').innerHTML = S.insights(days, base, { readiness }).map(i =>
-    `<li><span class="ico" aria-hidden="true">${i.ico}</span><div><b>${i.title}</b><p>${i.body}</p></div></li>`).join('') ||
+  // Insights for this day
+  $('insights').innerHTML = (i != null ? S.insights(days.slice(0, i + 1), base, { readiness: rd }) : []).map(x =>
+    `<li><span class="ico" aria-hidden="true">${x.ico}</span><div><b>${x.title}</b><p>${x.body}</p></div></li>`).join('') ||
     '<li><div><p>Insights appear after a few days of data.</p></div></li>';
 
-  $('foot').textContent = s.updatedAt ? `Last update ${time(s.updatedAt)}` : 'Waiting for first sync';
-}
-
-function renderTrends(s) {
-  const span = s.days.slice(-trendRange);
-  const pts = (key) => span.filter(d => d[key]).map(d => ({ x: new Date(d.date + 'T12:00'), y: d[key] }));
-  const xf = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
-  C.line($('chart-hrv'), pts('hrv'), { color: C.css('--series-1'), unit: 'ms', label: 'HRV trend', xFormat: xf });
-  C.line($('chart-rhr'), pts('resting_hr'), { color: C.css('--series-1'), unit: 'bpm', label: 'Resting heart rate trend', xFormat: xf });
-  C.table($('table-trends'), ['Date', 'HRV (ms)', 'Resting HR (bpm)'], span.map(d => [shortDate(d.date), d.hrv ?? '–', d.resting_hr ?? '–']));
+  // Intraday charts load per day (from cache when already fetched)
+  const intra = await ctx.source.intraday(date);
+  if (token !== renderToken) return;
+  C.columns($('chart-steps-hour'), intra.stepsByHour.map((v, h) => ({
+    label: hourLabel(h), value: v,
+    tip: `<div class="t-h">${hourLabel(h)}–${hourLabel((h + 1) % 24)}</div><div class="t-row"><i style="background:${blue}"></i><b>${C.fmt(v)}</b>&nbsp;steps</div>`,
+  })), { color: blue, highlight: isToday ? new Date().getHours() : undefined, label: 'Steps per hour', tickEvery: innerWidth < 640 ? 6 : 3 });
+  $('steps-hour-sub').textContent = `${C.fmt(day.steps)} ${isToday ? 'so far' : 'total'}`;
+  C.table($('table-steps-hour'), ['Hour', 'Steps'], intra.stepsByHour.map((v, h) => [hourLabel(h), C.fmt(v)]));
+  if (intra.hr.length) {
+    const ys = intra.hr.map(p => p.y);
+    C.line($('chart-hr'), intra.hr, { color: blue, unit: 'bpm', label: 'Heart rate', xFormat: time,
+      refs: day.resting_hr ? [{ value: day.resting_hr, label: 'Resting' }] : [] });
+    $('hr-sub').textContent = `${Math.min(...ys)}–${Math.max(...ys)} bpm`;
+    C.table($('table-hr'), ['Time', 'bpm'], intra.hr.map(p => [time(p.x), p.y]));
+  } else {
+    $('chart-hr').innerHTML = '<p class="subtle">No heart-rate samples for this day.</p>';
+    $('hr-sub').textContent = '';
+  }
 }
 
 let resizeT;
-addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => state && render(state), 150); });
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => state && render(state));
+addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => show({ quiet: true }), 150); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => show({ quiet: true }));
 
 /* ---------- Boot ---------- */
 async function boot() {
+  route = parseHash();
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     $('demo-banner').classList.remove('hidden');
-    $('dashboard').classList.remove('hidden');
     setStatus('demo', 'Demo · live');
-    createDemoSource().start(render);
+    ctx.source = createDemoSource();
+    ctx.source.start(onData);
     return;
   }
   const { createSupabaseSource } = await import('./data-supabase.js');
   const src = createSupabaseSource(SUPABASE_URL, SUPABASE_ANON_KEY);
-  const session = await src.session();
-  if (!session) {
+  ctx.source = src;
+  if (!(await src.session())) {
     setStatus('', 'Signed out');
     $('signin-card').classList.remove('hidden');
     $('signin-form').addEventListener('submit', async (e) => {
@@ -187,8 +284,7 @@ async function boot() {
   }
   $('signout-btn').classList.remove('hidden');
   $('signout-btn').addEventListener('click', () => src.signOut());
-  $('dashboard').classList.remove('hidden');
   setStatus('', 'Connecting…');
-  src.start(render, (st, msg) => setStatus(st === 'live' ? 'live' : '', st === 'live' ? 'Live' : st === 'error' ? 'Error: ' + msg : 'Reconnecting…'));
+  src.start(onData, (st, msg) => setStatus(st === 'live' ? 'live' : '', st === 'live' ? 'Live' : st === 'error' ? 'Error: ' + msg : 'Reconnecting…'));
 }
 boot();

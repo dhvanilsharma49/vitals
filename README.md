@@ -11,6 +11,14 @@ Fitbit / Pixel Watch / Android ─► Google Health API ─► sync job ─► S
 - **Backend:** Supabase (free tier) for the Postgres database, realtime updates, email sign-in, and Edge Functions.
 - **Privacy:** every table has row-level security, so only you can read your data after signing in. The public site shows a sign-in screen to everyone else.
 
+## Navigating
+
+- **Tabs:** Overview, Activity, Sleep, Heart, Recovery. On phones the tabs sit in a bar at the bottom.
+- **Periods:** each tab has **D / W / M / Y**. Move back and forward with ‹ ›, by swiping left or right on a phone or iPad, or with the ← → keys. **Today** jumps back to now.
+- **Drill down:** tap a bar or point. A day in Week or Month view opens that day; a month in Year view opens that month. Tiles and scores on the Overview open their tab for that day.
+- **Links:** every view has its own address (for example `#/sleep/month/2026-11-01`), so the back button and bookmarks work.
+- **History:** daily totals and sleep for up to 2 years; 5-minute heart rate and hourly steps for about 13 months.
+
 ## Run it locally (demo data)
 
 ```bash

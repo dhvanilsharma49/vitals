@@ -52,7 +52,7 @@ create policy "own rows" on public.sleep_sessions for select using (auth.uid() =
 -- Turn on live updates for the dashboard.
 alter publication supabase_realtime add table public.daily_metrics, public.samples, public.sleep_sessions;
 
--- Keep intraday samples for 14 days.
+-- Keep intraday samples (5-minute heart rate, hourly steps) for about 13 months.
 create or replace function public.prune_samples() returns void language sql as $$
-  delete from public.samples where ts < now() - interval '14 days';
+  delete from public.samples where ts < now() - interval '400 days';
 $$;

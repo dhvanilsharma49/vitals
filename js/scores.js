@@ -48,7 +48,7 @@ export function sleepScore(sleep, base) {
 }
 
 export function drainScore(day) {
-  if (!day) return 0;
+  if (!day || (day.steps == null && day.active_kcal == null && day.active_min == null)) return null;
   const load = (day.active_kcal || 0) / 10 + (day.active_min || 0) * 1.2 + (day.steps || 0) / 1000 * 2;
   return Math.round(100 * (1 - Math.exp(-load / 90)));
 }
@@ -68,15 +68,18 @@ export function readinessScore(today, yesterday, base, sScore) {
     const c = clamp((sScore - 70) * 0.5, -15, 15);
     s += c; parts.push({ name: 'Sleep', delta: c });
   }
-  if (yesterday) {
+  if (yesterday && drainScore(yesterday) != null) {
     const c = -clamp((drainScore(yesterday) - 60) * 0.25, -5, 10);
     s += c; parts.push({ name: 'Yesterday’s drain', delta: c });
   }
+  // Without HRV, resting HR or sleep there's nothing to base readiness on.
+  if (!parts.some(p => p.name !== 'Yesterday’s drain')) return { score: null, parts: [] };
   return { score: Math.round(clamp(s, 1, 100)), parts };
 }
 
 // Status ships with a word, never color alone.
 export function readinessState(v) {
+  if (v == null) return { word: 'No data', status: 'none' };
   if (v >= 67) return { word: 'Primed', status: 'good' };
   if (v >= 34) return { word: 'Steady', status: 'warning' };
   return { word: 'Recover', status: 'critical' };
@@ -88,6 +91,7 @@ export function sleepState(v) {
   return { word: 'Poor', status: 'critical' };
 }
 export function drainState(v) {
+  if (v == null) return 'No data';
   if (v >= 80) return 'Very high';
   if (v >= 55) return 'High';
   if (v >= 30) return 'Moderate';
@@ -101,6 +105,7 @@ export function insights(days, base, scores) {
   const prev7 = days.slice(-15, -8);
   const r = scores.readiness;
 
+  if (!today) return out;
   const top = [...r.parts].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0];
   if (top) {
     out.push({
@@ -127,4 +132,13 @@ export function insights(days, base, scores) {
       body: `${Math.round(st7).toLocaleString()} a day on average, vs ${Math.round(stp).toLocaleString()} the week before.` });
   }
   return out.slice(0, 4);
+}
+
+/** Scores for every day, each using only the history up to that day. */
+export function computeAll(days) {
+  return days.map((d, i) => {
+    const base = baselines(days.slice(Math.max(0, i - 30), i + 1));
+    const sleep = sleepScore(d.sleep, base);
+    return { sleep, readiness: readinessScore(d, days[i - 1], base, sleep), drain: drainScore(d), base };
+  });
 }

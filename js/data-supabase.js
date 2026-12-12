@@ -1,70 +1,99 @@
 // Live data from Supabase, refreshed whenever a row changes (Supabase Realtime).
+// Daily totals and sleep load for the full history; intraday samples load per day on demand.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { iso, todayIso, addDays } from './periods.js';
 
-const iso = (d) => d.toLocaleDateString('en-CA');
+const HISTORY_DAYS = 730;
+const PAGE = 1000;
+
+async function all(query) {
+  // Page through results: Supabase returns at most 1000 rows per request.
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await query().range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < PAGE) return rows;
+  }
+}
+
+function bucketSamples(rows) {
+  const stepsByHour = Array(24).fill(0);
+  const hr = [];
+  for (const s of rows) {
+    const t = new Date(s.ts);
+    if (s.metric === 'steps') stepsByHour[t.getHours()] += Number(s.value);
+    if (s.metric === 'heart_rate') hr.push({ x: t, y: Number(s.value) });
+  }
+  return { stepsByHour, hr };
+}
 
 export function createSupabaseSource(url, key) {
   const sb = createClient(url, key);
+  const cache = new Map();
+
+  async function samplesFor(date) {
+    const start = new Date(date + 'T00:00'), end = new Date(start); end.setDate(end.getDate() + 1);
+    const rows = await all(() => sb.from('samples').select('metric,ts,value')
+      .gte('ts', start.toISOString()).lt('ts', end.toISOString()).order('ts'));
+    return bucketSamples(rows);
+  }
 
   async function load() {
-    const now = new Date();
-    const from = new Date(now); from.setDate(from.getDate() - 31); from.setHours(0, 0, 0, 0);
-    const mid = new Date(now); mid.setHours(0, 0, 0, 0);
-
-    const [daily, samples, sleep] = await Promise.all([
-      sb.from('daily_metrics').select('*').gte('date', iso(from)).order('date'),
-      sb.from('samples').select('metric,ts,value').gte('ts', mid.toISOString()).order('ts'),
-      sb.from('sleep_sessions').select('*').gte('end_ts', from.toISOString()).order('end_ts'),
+    const today = todayIso();
+    const from = addDays(today, -HISTORY_DAYS);
+    const [daily, sleep, live] = await Promise.all([
+      all(() => sb.from('daily_metrics').select('*').gte('date', from).order('date')),
+      all(() => sb.from('sleep_sessions').select('*').gte('end_ts', new Date(from + 'T00:00').toISOString()).order('end_ts')),
+      samplesFor(today),
     ]);
-    for (const r of [daily, samples, sleep]) if (r.error) throw r.error;
 
-    // One row per calendar day for the last 31 days; the night's sleep belongs to the day you woke up.
-    const byDate = Object.fromEntries(daily.data.map(d => [d.date, d]));
+    const byDate = Object.fromEntries(daily.map(d => [d.date, d]));
+    // A night's sleep belongs to the day you woke up; keep the longest session if there are naps.
     const sleepByWake = {};
-    for (const s of sleep.data) {
+    for (const s of sleep) {
       const stages = (s.stages || []).map(x => ({ stage: x.stage, start: new Date(x.start), end: new Date(x.end) }));
-      if (stages.length) sleepByWake[iso(new Date(s.end_ts))] = { start: new Date(s.start_ts), end: new Date(s.end_ts), stages };
+      if (!stages.length) continue;
+      const k = iso(new Date(s.end_ts));
+      const len = new Date(s.end_ts) - new Date(s.start_ts);
+      if (!sleepByWake[k] || len > sleepByWake[k].end - sleepByWake[k].start) {
+        sleepByWake[k] = { start: new Date(s.start_ts), end: new Date(s.end_ts), stages };
+      }
     }
+
+    // Start from the first day that has any data, so empty history isn't drawn as zeros.
+    const first = [daily[0]?.date, Object.keys(sleepByWake).sort()[0]].filter(Boolean).sort()[0] || today;
     const days = [];
-    for (let i = 30; i >= 0; i--) {
-      const d = new Date(now); d.setDate(d.getDate() - i);
-      const k = iso(d), row = byDate[k] || {};
+    for (let k = first; k <= today; k = addDays(k, 1)) {
+      const row = byDate[k] || {};
       days.push({
         date: k,
-        steps: row.steps ?? 0,
-        active_kcal: row.active_kcal ?? 0,
-        active_min: row.active_min ?? 0,
+        steps: row.steps ?? null,
+        active_kcal: row.active_kcal ?? null,
+        active_min: row.active_min ?? null,
         resting_hr: row.resting_hr ?? null,
         hrv: row.hrv ?? null,
         sleep: sleepByWake[k] || null,
       });
     }
+    // Intraday steps are the most current count for today.
+    const t = days[days.length - 1];
+    const intraday = live.stepsByHour.reduce((a, b) => a + b, 0);
+    if (intraday > (t.steps || 0)) t.steps = intraday;
 
-    const stepsByHour = Array(24).fill(0);
-    const hr = [];
-    let latest = null;
-    for (const s of samples.data) {
-      const t = new Date(s.ts);
-      if (!latest || t > latest) latest = t;
-      if (s.metric === 'steps') stepsByHour[t.getHours()] += Number(s.value);
-      if (s.metric === 'heart_rate') hr.push({ x: t, y: Number(s.value) });
-    }
-    // If intraday step samples exist, they are the most current count for today.
-    const intraday = stepsByHour.reduce((a, b) => a + b, 0);
-    if (intraday > days[days.length - 1].steps) days[days.length - 1].steps = intraday;
-
-    const lastDaily = daily.data.reduce((m, d) => (d.updated_at && (!m || d.updated_at > m) ? d.updated_at : m), null);
-    const updatedAt = [latest, lastDaily && new Date(lastDaily)].filter(Boolean).sort((a, b) => b - a)[0] || null;
-    return { mode: 'live', days, stepsByHour, hr, updatedAt };
+    const stamps = [...daily.map(d => d.updated_at && new Date(d.updated_at)), live.hr.at(-1)?.x].filter(Boolean);
+    const updatedAt = stamps.sort((a, b) => b - a)[0] || null;
+    cache.set(today, live);
+    return { mode: 'live', days, today: live, updatedAt };
   }
 
   return {
     mode: 'live',
-    client: sb,
-    async session() {
-      const { data } = await sb.auth.getSession();
-      return data.session;
+    async intraday(date) {
+      if (!cache.has(date)) cache.set(date, await samplesFor(date));
+      return cache.get(date);
     },
+    async session() { const { data } = await sb.auth.getSession(); return data.session; },
     onAuth(cb) { sb.auth.onAuthStateChange((_e, s) => cb(s)); },
     async signIn(email) {
       return sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
@@ -72,7 +101,10 @@ export function createSupabaseSource(url, key) {
     async signOut() { await sb.auth.signOut(); location.reload(); },
     async start(onData, onStatus) {
       let timer = null;
-      const refresh = () => {
+      const refresh = (payload) => {
+        // A change to a past day's samples invalidates that day's cached intraday data.
+        const ts = payload?.new?.ts || payload?.old?.ts;
+        if (ts) cache.delete(iso(new Date(ts)));
         clearTimeout(timer);
         timer = setTimeout(async () => {
           try { onData(await load()); } catch (e) { console.error(e); onStatus?.('error', e.message); }
@@ -84,7 +116,6 @@ export function createSupabaseSource(url, key) {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'samples' }, refresh)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'sleep_sessions' }, refresh)
         .subscribe(status => onStatus?.(status === 'SUBSCRIBED' ? 'live' : status.toLowerCase()));
-      // Refresh when the page comes back into view (phones pause background tabs).
       document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
     },
   };
