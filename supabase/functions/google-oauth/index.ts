@@ -53,6 +53,7 @@ Deno.serve(async (req) => {
       user_id: row.user_id, refresh_token: tok.refresh_token, scopes: granted,
       connected_at: new Date().toISOString(), last_error: null,
       // Present only when the token expires (Testing mode); null means it doesn't.
+      expiry_known: true,
       refresh_expires_at: tok.refresh_token_expires_in ? new Date(Date.now() + tok.refresh_token_expires_in * 1000).toISOString() : null,
     });
     if (error) { console.error(error); return back('failed'); }

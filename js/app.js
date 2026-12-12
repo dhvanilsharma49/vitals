@@ -367,7 +367,7 @@ async function setupGoogle(src) {
         const days = Math.max(0, Math.round((new Date(st.refresh_expires_at) - Date.now()) / 86400000));
         $('expiry-text').textContent = `Google connection expires ${new Date(st.refresh_expires_at).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} (${days} d). Publish the Google app to remove this limit, then reconnect.`;
       } else {
-        $('expiry-text').textContent = st.connected_at ? 'Google connection does not expire.' : '';
+        $('expiry-text').textContent = st.expiry_known ? 'Google connection does not expire.' : 'Testing-mode connections expire after 7 days. Reconnect after publishing the Google app.';
       }
     }
   }
