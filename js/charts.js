@@ -269,7 +269,7 @@ export function sparkline(values, accent, w = 120, h = 28) {
   const li = values.length - 1;
   return `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
     <path d="${d}" fill="none" stroke="var(--axis)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-    <circle cx="${X(li)}" cy="${Y(values[li])}" r="3.5" fill="${accent}"/>
+    <path d="M${X(li)},${Y(values[li])}h0" stroke="${accent}" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
   </svg>`;
 }
 
