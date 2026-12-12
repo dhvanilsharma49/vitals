@@ -11,7 +11,7 @@
 //   "sleep":   [{ "id": "2026-12-12", "start": "...", "end": "...", "stages": [{ "stage": "deep", "start": "...", "end": "..." }] }]
 // }
 //
-// Secrets (supabase secrets set ...): INGEST_KEY, OWNER_USER_ID.
+// Secrets (supabase secrets set ...): INGEST_KEY, and optionally OWNER_USER_ID (defaults to the only user).
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided automatically.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -28,17 +28,37 @@ function safeEqual(a: string, b: string) {
   return d === 0;
 }
 
+// Server-side key: the legacy service_role JWT, or the newer secret key (sb_secret_...).
+function serverKey(): string {
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (legacy) return legacy;
+  try { return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? ''; } catch { return ''; }
+}
+
+// Whose data this is: OWNER_USER_ID if set, otherwise the project's only user.
+let cachedOwner: string | null = null;
+async function ownerId(sb: ReturnType<typeof createClient>) {
+  const fixed = Deno.env.get('OWNER_USER_ID');
+  if (fixed) return fixed;
+  if (cachedOwner) return cachedOwner;
+  const { data, error } = await sb.auth.admin.listUsers({ page: 1, perPage: 2 });
+  if (error) throw new Error(`Could not list users: ${error.message}`);
+  if (data.users.length !== 1) throw new Error(`Found ${data.users.length} users; set OWNER_USER_ID`);
+  return (cachedOwner = data.users[0].id);
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const key = Deno.env.get('INGEST_KEY');
-  const user = Deno.env.get('OWNER_USER_ID');
-  if (!key || !user) return json({ error: 'Server not configured' }, 500);
+  if (!key) return json({ error: 'Server not configured' }, 500);
   if (!safeEqual(req.headers.get('x-ingest-key') ?? '', key)) return json({ error: 'Unauthorized' }, 401);
 
   let body: any;
   try { body = await req.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
   const source = String(body.source ?? 'ingest').slice(0, 40);
-  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const sb = createClient(Deno.env.get('SUPABASE_URL')!, serverKey());
+  let user: string;
+  try { user = await ownerId(sb); } catch (e) { return json({ error: (e as Error).message }, 500); }
   const int = (v: unknown) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Math.round(Number(v)));
   const out: Record<string, number> = {};
 

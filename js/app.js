@@ -261,7 +261,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => show
 /* ---------- Boot ---------- */
 async function boot() {
   route = parseHash();
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  // ?demo shows the simulated data even when Supabase is configured.
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY || new URLSearchParams(location.search).has('demo')) {
     $('demo-banner').classList.remove('hidden');
     setStatus('demo', 'Demo · live');
     ctx.source = createDemoSource();

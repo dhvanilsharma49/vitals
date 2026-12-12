@@ -56,3 +56,8 @@ alter publication supabase_realtime add table public.daily_metrics, public.sampl
 create or replace function public.prune_samples() returns void language sql as $$
   delete from public.samples where ts < now() - interval '400 days';
 $$;
+
+-- Signed-in users may read (RLS limits them to their own rows); anonymous visitors get nothing.
+grant usage on schema public to authenticated;
+grant select on public.daily_metrics, public.samples, public.sleep_sessions to authenticated;
+revoke all on public.daily_metrics, public.samples, public.sleep_sessions from anon;

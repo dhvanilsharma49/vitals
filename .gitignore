@@ -2,3 +2,4 @@
 .env
 supabase/.temp/
 _phone.html
+supabase/.env.ingest
