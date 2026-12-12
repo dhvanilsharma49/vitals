@@ -1,0 +1,4 @@
+.DS_Store
+.env
+supabase/.temp/
+_phone.html
