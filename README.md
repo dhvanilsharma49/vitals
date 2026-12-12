@@ -57,7 +57,7 @@ With `js/config.js` empty, the page uses **simulated** data that ticks up every 
 | Score | Inputs |
 |---|---|
 | **Readiness** (1–100) | HRV vs your 30-day baseline, resting HR vs baseline, last night's sleep score, yesterday's drain |
-| **Sleep** (0–100) | Duration (50), efficiency (20), deep + REM share (20), bedtime consistency (10) |
+| **Sleep** (0–100) | Duration vs your sleep goal (50), efficiency (20), deep + REM share (20), bedtime consistency (10) |
 | **Drain** (0–100) | Active calories, active minutes and steps, on a saturating curve |
 
 All the scoring is in `js/scores.js`, so it's easy to adjust.

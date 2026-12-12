@@ -1,3 +1,4 @@
+import { G } from './goals.js';
 // Scores are computed from raw metrics in one place, so demo and live data behave the same.
 // They are simple, transparent heuristics, not medical measurements.
 
@@ -39,7 +40,7 @@ export function sleepScore(sleep, base) {
   const m = stageMinutes(sleep);
   const asleep = m.rem + m.light + m.deep;
   const inBed = asleep + m.awake;
-  const duration = clamp(asleep / 480, 0, 1) * 50;
+  const duration = clamp(asleep / (G.sleepHours * 60), 0, 1) * 50; // measured against your sleep goal
   const efficiency = clamp((asleep / inBed - 0.75) / 0.2, 0, 1) * 20;
   const restorative = clamp(((m.deep + m.rem) / asleep) / 0.4, 0, 1) * 20;
   const drift = base.bedtime != null ? Math.abs(bedtimeMinutes(sleep.start) - base.bedtime) : 0;

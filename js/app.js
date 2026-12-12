@@ -318,6 +318,7 @@ $('goals-form').addEventListener('submit', async (e) => {
   try {
     await goalStore.save({ ...G });
     $('goals-dlg').close();
+    if (ctx.data) ctx.scores = S.computeAll(ctx.data.days); // sleep score depends on the sleep goal
     show({ quiet: true });
   } catch (err) {
     Object.assign(G, before);
