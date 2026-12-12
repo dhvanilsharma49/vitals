@@ -69,3 +69,7 @@ Both refit from your full history every time the dashboard loads, so they sharpe
 - **Max heart rate:** your Settings value, or else learned from your third-highest daily peak (limited to 175–215 bpm).
 - **Strain estimate:** ridge regression from active calories, active minutes and steps to log heart-rate load. It is trained on days with 18+ hours of heart-rate data and used only for days with too little.
 - **Recovery response:** ridge regression of next-morning HRV (vs baseline) on strain. It starts from a −1% per strain point estimate and moves to your own response as nights accumulate. Readiness uses it to weigh yesterday's strain.
+
+### Publishing
+
+Run `python3 tools/stamp.py` before each push. It tags every JS and CSS file in `index.html` with a version based on its content, so browsers (including home-screen apps) fetch changed files right away instead of serving a cached copy.
