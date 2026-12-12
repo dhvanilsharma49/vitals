@@ -276,6 +276,7 @@ async function boot() {
   ctx.source = src;
   if (!(await src.session())) {
     setStatus('', 'Signed out');
+    $('goals-btn').classList.add('hidden'); // settings need a signed-in account
     $('signin-card').classList.remove('hidden');
     $('signin-form').addEventListener('submit', async (e) => {
       e.preventDefault();
