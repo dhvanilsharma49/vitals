@@ -342,6 +342,7 @@ async function setupGoogle(src) {
     failed: 'Google sign-in did not finish. Please try again.',
     access_denied: 'Google access was not granted.',
   };
+  $('reconnect-btn').onclick = async () => { $('reconnect-btn').disabled = true; try { await src.connectGoogle(); } catch (e) { console.error(e); $('reconnect-btn').disabled = false; } };
   btn.onclick = async () => { btn.disabled = true; try { await src.connectGoogle(); } catch (e) { text.textContent = e.message; btn.disabled = false; } };
   $('sync-btn').onclick = async () => {
     $('sync-btn').disabled = true; $('sync-text').textContent = 'Syncing…';
@@ -362,6 +363,12 @@ async function setupGoogle(src) {
       const hist = st.backfilled_to ? ` · history from ${parse(st.backfilled_to).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
       $('sync-text').textContent = (st.last_sync_at ? `Fitbit synced ${ago(st.last_sync_at)}` : 'Fitbit: first sync running…') + hist;
       $('sync-text').title = st.last_error && !reconnect ? `Last sync notes: ${st.last_error}` : '';
+      if (st.refresh_expires_at) {
+        const days = Math.max(0, Math.round((new Date(st.refresh_expires_at) - Date.now()) / 86400000));
+        $('expiry-text').textContent = `Google connection expires ${new Date(st.refresh_expires_at).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} (${days} d). Publish the Google app to remove this limit, then reconnect.`;
+      } else {
+        $('expiry-text').textContent = st.connected_at ? 'Google connection does not expire.' : '';
+      }
     }
   }
   await refresh();

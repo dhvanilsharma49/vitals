@@ -48,10 +48,12 @@ Deno.serve(async (req) => {
       return back('failed');
     }
     const granted: string = tok.scope ?? '';
-    console.log('callback: token exchange ok', { hasRefresh: !!tok.refresh_token, scopes: granted.split(' ').length });
+    console.log('callback: token exchange ok', { hasRefresh: !!tok.refresh_token, scopes: granted.split(' ').length, refreshExpiresIn: tok.refresh_token_expires_in ?? 'none' });
     const { error } = await db.from('google_connections').upsert({
       user_id: row.user_id, refresh_token: tok.refresh_token, scopes: granted,
       connected_at: new Date().toISOString(), last_error: null,
+      // Present only when the token expires (Testing mode); null means it doesn't.
+      refresh_expires_at: tok.refresh_token_expires_in ? new Date(Date.now() + tok.refresh_token_expires_in * 1000).toISOString() : null,
     });
     if (error) { console.error(error); return back('failed'); }
 
