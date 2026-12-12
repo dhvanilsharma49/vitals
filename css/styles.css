@@ -308,3 +308,35 @@ a.tile:hover, a.score:hover { outline: 1px solid var(--axis); outline-offset: 2p
 .signin-form .row, .account .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .account { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 6px; }
 .account input { flex: 1; min-width: 160px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font: 14px var(--font); }
+
+/* ---------- Small-screen hardening (iPhone) ---------- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.app { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+/* minmax(0, 1fr): a long number can't force a column wider than its share */
+.grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tiles.tiles-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tile, .score > div { min-width: 0; }
+.tile .value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .delta, .tile .label { overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .tiles, .tiles.tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tiles > :last-child:nth-child(odd) { grid-column: span 2; } /* odd tile out spans the row */
+  .grid { gap: 10px; }
+}
+@media (max-width: 640px) {
+  .scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile { padding: 12px 13px; }
+  .tile .value { font-size: clamp(20px, 6.4vw, 26px); }
+  .tile .unit { font-size: 12px; margin-left: 2px; }
+  .tile .delta { font-size: 11.5px; line-height: 1.35; }
+  .card { padding: 14px 14px; }
+  .score svg { width: 76px; height: 76px; }
+  .score-hero svg { width: 96px; height: 96px; }
+  .score .value { font-size: 28px; }
+  .score-hero .value { font-size: 46px; }
+  .score .why { overflow-wrap: anywhere; }
+  .contrib li { grid-template-columns: 96px minmax(0, 1fr) 36px; font-size: 12px; }
+  .plabel { min-width: 0; }
+}
