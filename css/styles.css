@@ -303,3 +303,8 @@ a.tile:hover, a.score:hover { outline: 1px solid var(--axis); outline-offset: 2p
 .goal-fields label small { display: block; color: var(--text-secondary); font-size: 12px; }
 .goal-fields input { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font: 600 15px var(--font); text-align: right; font-variant-numeric: tabular-nums; }
 .dlg-actions { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; margin-top: 12px; }
+
+.signin-form.stack { flex-direction: column; }
+.signin-form .row, .account .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.account { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 6px; }
+.account input { flex: 1; min-width: 160px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font: 14px var(--font); }

@@ -98,6 +98,12 @@ export function createSupabaseSource(url, key) {
     async signIn(email) {
       return sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
     },
+    async signInWithPassword(email, password) {
+      return sb.auth.signInWithPassword({ email, password });
+    },
+    async setPassword(password) {
+      return sb.auth.updateUser({ password });
+    },
     async signOut() { await sb.auth.signOut(); location.reload(); },
     async getGoals() {
       const { data, error } = await sb.from('user_settings').select('goals').maybeSingle();

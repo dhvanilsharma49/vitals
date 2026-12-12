@@ -24,7 +24,7 @@
       </nav>
       <div class="topbar-right">
         <span class="status-pill" id="live-pill"><span class="dot"></span><span id="live-text">Connecting…</span></span>
-        <button class="chip" id="goals-btn" aria-label="Edit daily goals">Goals</button>
+        <button class="chip" id="goals-btn" aria-label="Goals and account settings">Settings</button>
         <button class="icon-btn" id="theme-btn" aria-label="Toggle light and dark theme" title="Theme">◐</button>
         <button class="icon-btn hidden" id="signout-btn" aria-label="Sign out" title="Sign out">⎋</button>
       </div>
@@ -41,10 +41,14 @@
 
     <section class="card signin hidden" id="signin-card">
       <h2>Sign in</h2>
-      <p class="subtle">Your health data is private. Enter your email and we'll send you a sign-in link.</p>
-      <form id="signin-form" class="signin-form">
-        <input type="email" id="signin-email" required placeholder="you@example.com" autocomplete="email" />
-        <button type="submit" class="btn">Send link</button>
+      <p class="subtle">Your health data is private. Sign in with your password, or get a sign-in link by email.</p>
+      <form id="signin-form" class="signin-form stack">
+        <input type="email" id="signin-email" required placeholder="you@example.com" autocomplete="username" />
+        <input type="password" id="signin-password" placeholder="Password" autocomplete="current-password" />
+        <div class="row">
+          <button type="submit" class="btn" id="signin-pass-btn">Sign in</button>
+          <button type="button" class="chip" id="signin-link-btn">Email me a link instead</button>
+        </div>
       </form>
       <p class="subtle" id="signin-msg" aria-live="polite"></p>
     </section>
@@ -124,10 +128,20 @@
 
   <dialog class="dlg" id="goals-dlg" aria-labelledby="goals-h">
     <form id="goals-form" method="dialog">
-      <h2 id="goals-h">Daily goals</h2>
+      <h2 id="goals-h">Settings</h2>
+      <h3 class="mini-h">Daily goals</h3>
       <p class="subtle">Used for the progress bars, goal lines and "goal reached" counts. Your sleep goal also sets the duration target in the Sleep score.</p>
       <div id="goals-fields" class="goal-fields"></div>
       <p class="subtle" id="goals-msg" aria-live="polite"></p>
+      <div class="account hidden" id="account-box">
+        <h3 class="mini-h">Sign-in password</h3>
+        <p class="subtle">Set a password so your phone and iPad can sign in without an email link.</p>
+        <div class="row">
+          <input type="password" id="new-password" minlength="8" placeholder="New password (8+ characters)" autocomplete="new-password" />
+          <button type="button" class="chip" id="set-password-btn">Set password</button>
+        </div>
+        <p class="subtle" id="password-msg" aria-live="polite"></p>
+      </div>
       <div class="dlg-actions">
         <button type="button" class="chip" id="goals-reset">Defaults</button>
         <span></span>

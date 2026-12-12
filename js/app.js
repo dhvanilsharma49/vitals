@@ -279,14 +279,34 @@ async function boot() {
     $('signin-card').classList.remove('hidden');
     $('signin-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const pw = $('signin-password').value;
+      if (!pw) { $('signin-msg').textContent = 'Enter your password, or use "Email me a link instead".'; return; }
+      $('signin-msg').textContent = 'Signing in…';
+      const { error } = await src.signInWithPassword($('signin-email').value, pw);
+      $('signin-msg').textContent = error
+        ? (/invalid/i.test(error.message) ? 'Wrong email or password. If you have not set a password yet, set one in Settings on a device where you are signed in.' : error.message)
+        : 'Signed in.';
+    });
+    $('signin-link-btn').addEventListener('click', async () => {
+      if (!$('signin-email').reportValidity()) return;
       const { error } = await src.signIn($('signin-email').value);
-      $('signin-msg').textContent = error ? error.message : 'Check your email for the sign-in link.';
+      $('signin-msg').textContent = error
+        ? (/rate limit/i.test(error.message) ? 'Too many sign-in emails were sent in the last hour. Use your password, or try again later.' : error.message)
+        : 'Check your email for the sign-in link.';
     });
     src.onAuth(s => { if (s) location.reload(); });
     return;
   }
   try { applyGoals(await src.getGoals()); } catch (e) { console.error('goals', e); }
   goalStore = { save: (g) => src.saveGoals(g) };
+  $('account-box').classList.remove('hidden');
+  $('set-password-btn').addEventListener('click', async () => {
+    const pw = $('new-password').value;
+    if (pw.length < 8) { $('password-msg').textContent = 'Use at least 8 characters.'; return; }
+    const { error } = await src.setPassword(pw);
+    $('password-msg').textContent = error ? 'Could not set password: ' + error.message : 'Password set. Sign in on your phone with your email and this password.';
+    if (!error) $('new-password').value = '';
+  });
   setupGoogle(src);
   $('signout-btn').classList.remove('hidden');
   $('signout-btn').addEventListener('click', () => src.signOut());
