@@ -93,7 +93,14 @@ export function createSupabaseSource(url, key) {
       if (!cache.has(date)) cache.set(date, await samplesFor(date));
       return cache.get(date);
     },
-    async session() { const { data } = await sb.auth.getSession(); return data.session; },
+    async session() {
+      const { data } = await sb.auth.getSession();
+      if (!data.session) return null;
+      // A stored session can outlive its server session (e.g. signed out elsewhere): confirm it.
+      const { error } = await sb.auth.getUser();
+      if (error) { await sb.auth.signOut({ scope: 'local' }); return null; }
+      return data.session;
+    },
     onAuth(cb) { sb.auth.onAuthStateChange((_e, s) => cb(s)); },
     async signIn(email) {
       return sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
@@ -104,7 +111,8 @@ export function createSupabaseSource(url, key) {
     async setPassword(password) {
       return sb.auth.updateUser({ password });
     },
-    async signOut() { await sb.auth.signOut(); location.reload(); },
+    // 'local' signs out only this device; the default would end every device's session.
+    async signOut() { await sb.auth.signOut({ scope: 'local' }); location.reload(); },
     async getGoals() {
       const { data, error } = await sb.from('user_settings').select('goals').maybeSingle();
       if (error) throw error;

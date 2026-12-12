@@ -305,6 +305,7 @@ async function boot() {
     const pw = $('new-password').value;
     if (pw.length < 8) { $('password-msg').textContent = 'Use at least 8 characters.'; return; }
     const { error } = await src.setPassword(pw);
+    if (error && /session/i.test(error.message)) { $('password-msg').textContent = 'Your sign-in has ended. Reloading so you can sign in again…'; setTimeout(() => location.reload(), 1500); return; }
     $('password-msg').textContent = error ? 'Could not set password: ' + error.message : 'Password set. Sign in on your phone with your email and this password.';
     if (!error) $('new-password').value = '';
   });
