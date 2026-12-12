@@ -1,6 +1,6 @@
 # Vitals: live health dashboard
 
-A responsive dashboard for phone, iPad and desktop that shows readiness, sleep, drain, steps, activity, heart rate, HRV and insights. It updates in real time as new data arrives.
+A responsive dashboard for phone, iPad and desktop that shows readiness, sleep, strain, steps, activity, heart rate, HRV and insights. It updates in real time as new data arrives.
 
 ```
 Fitbit / Pixel Watch / Android ─► Google Health API ─► sync job ─► Supabase ─(realtime)─► dashboard
@@ -56,8 +56,16 @@ With `js/config.js` empty, the page uses **simulated** data that ticks up every 
 
 | Score | Inputs |
 |---|---|
-| **Readiness** (1–100) | HRV vs your 30-day baseline, resting HR vs baseline, last night's sleep score, yesterday's drain |
+| **Readiness** (1–100) | HRV vs your 30-day baseline, resting HR vs baseline, last night's sleep score, yesterday's strain (weighted by how your own HRV responds to strain) |
 | **Sleep** (0–100) | Duration vs your sleep goal (50), efficiency (20), deep + REM share (20), bedtime consistency (10) |
-| **Drain** (0–100) | Active calories, active minutes and steps, on a saturating curve |
+| **Strain** (0–21) | Whoop-style. Heart-rate load (Banister TRIMP) from minutes spent at each heart rate, relative to your resting and max HR, on a logarithmic 0–21 scale. Days the watch wasn't worn enough are estimated by a model trained on your own fully-worn days |
 
 All the scoring is in `js/scores.js`, so it's easy to adjust.
+
+### Personal models
+
+Both refit from your full history every time the dashboard loads, so they sharpen as data builds up. The Recovery tab (Day view) shows what each has learned.
+
+- **Max heart rate:** your Settings value, or else learned from your third-highest daily peak (limited to 175–215 bpm).
+- **Strain estimate:** ridge regression from active calories, active minutes and steps to log heart-rate load. It is trained on days with 18+ hours of heart-rate data and used only for days with too little.
+- **Recovery response:** ridge regression of next-morning HRV (vs baseline) on strain. It starts from a −1% per strain point estimate and moves to your own response as nights accumulate. Readiness uses it to weigh yesterday's strain.

@@ -146,7 +146,7 @@ async function renderOverview(date, token) {
   const i = ctx.idx.get(date);
   const days = ctx.data.days;
   const day = i != null ? days[i] : { date, steps: null, active_kcal: null, active_min: null, resting_hr: null, hrv: null, sleep: null };
-  const sc = i != null ? ctx.scores[i] : { sleep: null, readiness: { score: null, parts: [] }, drain: null, base: {} };
+  const sc = i != null ? ctx.scores[i] : { sleep: null, readiness: { score: null, parts: [] }, strain: { value: null }, base: {} };
   const base = sc.base;
   const isToday = date === todayIso();
   const link = (tab) => `#/${tab}/day/${date}`;
@@ -168,11 +168,13 @@ async function renderOverview(date, token) {
     <div><div class="label">Sleep</div><div class="value">${sc.sleep ?? '–'}</div>
     <div class="state"><i style="background:${statusColor(ss.status)}"></i>${ss.word}</div>
     <div class="why">${day.sleep ? hm(S.sleepMinutes(day.sleep)) + ' asleep' : ''}</div></div>`;
-  $('score-drain').href = link('activity');
-  $('score-drain').innerHTML = `${C.ring(sc.drain ?? 0, 100, C.css('--series-2'))}
-    <div><div class="label">Drain</div><div class="value">${sc.drain ?? '–'}</div>
-    <div class="state">${S.drainState(sc.drain)}</div>
-    <div class="why">${day.active_min ?? '–'} active min · ${C.fmt(day.active_kcal)} kcal</div></div>`;
+  const st = sc.strain || { value: null };
+  const hardMin = st.zoneMin ? Math.round(st.zoneMin[2] + st.zoneMin[3] + st.zoneMin[4]) : null;
+  $('score-drain').href = link('recovery');
+  $('score-drain').innerHTML = `${C.ring(st.value ?? 0, S.STRAIN_MAX, C.css('--series-2'))}
+    <div><div class="label">Strain</div><div class="value">${S.fmtStrain(st.value)}</div>
+    <div class="state">${S.strainState(st.value)}</div>
+    <div class="why">${st.value == null ? '' : st.estimated ? 'Estimated from activity' : `${hardMin} min at 70%+ max HR`}</div></div>`;
 
   // Stat tiles: each opens its tab on this day
   const tile = (label, value, unit, href, opts = {}) => {
@@ -327,7 +329,7 @@ function openGoals() {
 $('goals-btn').addEventListener('click', openGoals);
 $('goals-cancel').addEventListener('click', () => $('goals-dlg').close());
 $('goals-reset').addEventListener('click', () => {
-  const defaults = { steps: 10000, kcal: 600, activeMin: 45, sleepHours: 8 };
+  const defaults = { steps: 10000, kcal: 600, activeMin: 45, sleepHours: 8, maxHr: 0 };
   for (const [k, v] of Object.entries(defaults)) $('goal-' + k).value = v;
 });
 $('goals-form').addEventListener('submit', async (e) => {
@@ -340,7 +342,7 @@ $('goals-form').addEventListener('submit', async (e) => {
   try {
     await goalStore.save({ ...G });
     $('goals-dlg').close();
-    if (ctx.data) ctx.scores = S.computeAll(ctx.data.days); // sleep score depends on the sleep goal
+    if (ctx.data) ctx.scores = S.computeAll(ctx.data.days); // sleep score and strain depend on settings
     show({ quiet: true });
   } catch (err) {
     Object.assign(G, before);

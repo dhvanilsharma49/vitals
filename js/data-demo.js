@@ -53,6 +53,16 @@ function makeDay(date) {
     sleep: makeSleep(r, date),
   };
 }
+// Simulated minutes per 5-bpm band, consistent with the day's resting HR and active minutes.
+function addHeart(day, frac = 1) {
+  const r = rng(hash(day.date + '/hr'));
+  const z = {}, add = (bpm, m) => { const k = String(Math.floor(bpm / 5) * 5); z[k] = (z[k] || 0) + Math.round(m * frac); };
+  add(day.resting_hr - 2, 460); add(day.resting_hr + 3, 200);
+  for (let i = 0; i < 6; i++) add(day.resting_hr + 8 + i * 5, 110 - i * 15);
+  const hard = day.active_min * (0.2 + r() * 0.5);
+  add(105 + r() * 15, day.active_min - hard); add(135 + r() * 15, hard * 0.7); add(158 + r() * 14, hard * 0.3);
+  day.hr_zones = z; day.hr_peak = Math.round(165 + r() * 22);
+}
 
 function makeIntraday(day, upTo) {
   const r = rng(hash(day.date + '/intraday'));
@@ -77,6 +87,7 @@ export function createDemoSource() {
   const today = iso(now);
   const days = [];
   for (let i = HISTORY_DAYS - 1; i >= 0; i--) days.push(makeDay(addDays(today, -i)));
+  days.forEach((d, i) => { if (i < days.length - 1 && i % 23 !== 5) addHeart(d); }); // a few unworn days
 
   // Today is partial: scale totals to the time of day so far.
   const t = days[days.length - 1];
@@ -86,6 +97,7 @@ export function createDemoSource() {
   t.steps = Math.round(full * curveSoFar / CURVE_TOTAL);
   t.active_kcal = Math.round(t.active_kcal * frac);
   t.active_min = Math.round(t.active_min * frac);
+  addHeart(t, frac);
   const live = makeIntraday(t, now);
 
   const cache = new Map();

@@ -107,7 +107,7 @@ TABS.activity = {
       tile('Steps', C.fmt(d.steps), '', { goal: G.steps, raw: d.steps, sub: d.steps != null ? `${Math.round(d.steps / G.steps * 100)}% of goal` : 'No data' }),
       tile('Active calories', C.fmt(d.active_kcal), 'kcal', { goal: G.kcal, raw: d.active_kcal, sub: `Goal ${G.kcal}` }),
       tile('Active minutes', C.fmt(d.active_min), 'min', { goal: G.activeMin, raw: d.active_min, sub: `Goal ${G.activeMin}` }),
-      tile('Drain', r.sc?.drain ?? '–', '', { sub: S.drainState(r.sc?.drain) }),
+      tile('Strain', S.fmtStrain(r.sc?.strain?.value), '/21', { sub: S.strainState(r.sc?.strain?.value) + (r.sc?.strain?.estimated ? ' · est.' : '') }),
     ].join('')}</section>` + card('a-hour', 'Steps by hour', { sub: isToday ? 'so far today' : '', h: 260 });
     const color = C.css('--series-1');
     C.columns(document.getElementById('a-hour'), intra.stepsByHour.map((v, h) => ({ label: hourLabel(h), value: v,
@@ -270,20 +270,23 @@ TABS.recovery = {
     const i = ctx.idx.get(date);
     root.innerHTML = `<section class="tiles tiles-4 span-12">${[
       tile('Readiness', rd.score ?? '–', '', { sub: rs.word }),
-      tile('Drain', r.sc?.drain ?? '–', '', { sub: S.drainState(r.sc?.drain) }),
+      tile('Strain', S.fmtStrain(r.sc?.strain?.value), '/21', { sub: S.strainState(r.sc?.strain?.value) + (r.sc?.strain?.estimated ? ' · est.' : '') }),
       tile('Sleep score', r.sc?.sleep ?? '–', '', { sub: S.sleepState(r.sc?.sleep).word }),
       tile('HRV', r.day?.hrv ?? '–', 'ms', { sub: r.sc?.base?.hrv ? `30-day avg ${Math.round(r.sc.base.hrv)} ms` : '&nbsp;' }),
     ].join('')}</section>
     <section class="card span-6"><div class="card-head"><h2>What shaped readiness</h2><span class="subtle">points vs neutral</span></div>
       <ul class="contrib" id="r-contrib"></ul>
-      <p class="hint">Readiness starts at 55 and moves with HRV and resting heart rate against your 30-day averages, last night's sleep, and yesterday's drain.</p></section>
-    <section class="card span-6"><div class="card-head"><h2>Insights</h2></div><ul class="insights" id="r-insights"></ul></section>`;
+      <p class="hint">Readiness starts at 55 and moves with HRV and resting heart rate against your 30-day averages, last night's sleep, and yesterday's strain (weighted by how your own HRV responds to strain).</p></section>
+    <section class="card span-6"><div class="card-head"><h2>Insights</h2></div><ul class="insights" id="r-insights"></ul></section>
+    <section class="card span-12"><div class="card-head"><h2>Strain: time in heart-rate zones</h2><span class="subtle" id="r-zone-sub"></span></div>
+      <ul class="zones" id="r-zones"></ul><p class="hint" id="r-model"></p></section>`;
+    renderZones(r.sc?.strain);
     const max = 25;
     document.getElementById('r-contrib').innerHTML = rd.parts.map(p => {
       const w = Math.min(50, Math.abs(p.delta) / max * 50);
       const color = p.delta >= 0 ? 'var(--series-1)' : 'var(--div-neg)';
       return `<li><span>${p.name}</span><span class="track"><span class="fill" style="${p.delta >= 0 ? `left:50%` : `right:50%`};width:${w}%;background:${color}"></span></span>
-        <span class="num">${p.delta >= 0 ? '+' : '−'}${Math.abs(Math.round(p.delta))}</span></li>`;
+        <span class="num">${Math.round(p.delta) > 0 ? '+' : Math.round(p.delta) < 0 ? '−' : ''}${Math.abs(Math.round(p.delta))}</span></li>`;
     }).join('') || '<li><span class="subtle">Not enough data for this day.</span></li>';
     const ins = i != null ? S.insights(ctx.data.days.slice(0, i + 1), r.sc.base, { readiness: rd }) : [];
     document.getElementById('r-insights').innerHTML = ins.map(x => `<li><span class="ico" aria-hidden="true">${x.ico}</span><div><b>${x.title}</b><p>${x.body}</p></div></li>`).join('')
@@ -291,20 +294,39 @@ TABS.recovery = {
   },
   range(ctx, period, date, root, prevRows, rows, months) {
     const ra = avg(rows, r => r.sc?.readiness.score), dra = delta(ra, avg(prevRows, r => r.sc?.readiness.score), { period });
-    const da = avg(rows, r => r.sc?.drain);
+    const da = avg(rows, r => r.sc?.strain?.value);
     const primed = rows.filter(r => r.sc?.readiness.score >= 67).length;
     const scored = rows.filter(r => r.sc?.readiness.score != null).length;
     root.innerHTML = `<section class="tiles tiles-4 span-12">${[
       tile('Avg readiness', ra == null ? '–' : Math.round(ra), '', { sub: dra.text, good: dra.good }),
       tile('Primed days', primed, `/ ${scored}`, { sub: 'readiness 67+' }),
-      tile('Avg drain', da == null ? '–' : Math.round(da), '', { sub: S.drainState(da) }),
+      tile('Avg strain', S.fmtStrain(da), '/21', { sub: S.strainState(da) }),
       tile('Avg sleep score', avg(rows, r => r.sc?.sleep) == null ? '–' : Math.round(avg(rows, r => r.sc?.sleep)), ''),
-    ].join('')}</section>` + card('r-ready', 'Readiness', { h: 230, sub: 'Tap a bar to open it' }) + card('r-drain', 'Drain', { h: 190 });
+    ].join('')}</section>` + card('r-ready', 'Readiness', { h: 230, sub: 'Tap a bar to open it' }) + card('r-drain', 'Strain', { h: 190, sub: '0–21' });
     const base = { period, rows, months };
     periodColumns(ctx, document.getElementById('r-ready'), { ...base, color: C.css('--series-1'), f: r => r.sc?.readiness.score, unit: 'readiness' });
-    periodColumns(ctx, document.getElementById('r-drain'), { ...base, color: C.css('--series-2'), f: r => r.sc?.drain, unit: 'drain' });
+    periodColumns(ctx, document.getElementById('r-drain'), { ...base, color: C.css('--series-2'), f: r => r.sc?.strain?.value, unit: 'strain', digits: 1 });
   },
 };
+
+function renderZones(st) {
+  const m = S.model, hrMax = m.hrMax?.value;
+  const names = ['Zone 1 · 50–60%', 'Zone 2 · 60–70%', 'Zone 3 · 70–80%', 'Zone 4 · 80–90%', 'Zone 5 · 90%+'];
+  const zm = st?.zoneMin;
+  const top = zm ? Math.max(1, ...zm) : 1;
+  document.getElementById('r-zone-sub').textContent = hrMax ? `% of max HR ${hrMax} bpm (${m.hrMax.source === 'setting' ? 'your setting' : m.hrMax.source === 'learned' ? 'learned from your data' : 'default'})` : '';
+  document.getElementById('r-zones').innerHTML = zm
+    ? zm.map((v, i) => `<li><span>${names[i]}</span><span class="track"><span class="fill" style="width:${v / top * 100}%;background:var(--series-2)"></span></span><span class="num">${hm(v)}</span></li>`).join('')
+    : '<li><span class="subtle">No heart-rate data for this day.</span></li>';
+  const parts = [];
+  if (st?.estimated) parts.push('This day had too little heart-rate data, so strain is estimated from steps, active calories and active minutes.');
+  if (m.load) parts.push(`Estimate model: trained on ${m.load.n} fully-worn days; explains ${Math.round(m.load.r2 * 100)}% of the day-to-day variation in heart-rate load.`);
+  const rec = m.recovery;
+  if (rec) parts.push(rec.learned
+    ? `Recovery model: from ${rec.n} nights, each strain point above your average (${S.fmtStrain(rec.mean)}) changes your next-morning HRV by ${(rec.slope * 100).toFixed(1)}%.`
+    : `Recovery model: needs 10 nights with HRV to learn your response (has ${rec.n}); using a −1% HRV per strain point starting estimate.`);
+  document.getElementById('r-model').textContent = parts.join(' ');
+}
 
 export const TAB_TITLES = Object.fromEntries(Object.entries(TABS).map(([k, v]) => [k, v.title]));
 

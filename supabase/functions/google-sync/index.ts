@@ -38,7 +38,7 @@ const civilToIso = (c: any) => { const d = c?.date ?? c; return `${d.year}-${Str
 const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
 
 /* ---------- Health API readers ---------- */
-type Daily = Record<string, Record<string, number | null>>;
+type Daily = Record<string, Record<string, any>>;
 
 const listUrl = (type: string, filter: string, pageSize: number, op = '') => (page?: string) =>
   `${HEALTH}/${type}/dataPoints${op}?` + new URLSearchParams({ filter, pageSize: String(pageSize), ...(page ? { pageToken: page } : {}) });
@@ -124,13 +124,18 @@ async function readIntraday(token: string, from: string, to: string) {
   // Hourly steps
   const steps = await postPages(token, `${HEALTH}/steps/dataPoints:rollUp`, { range: { startTime: start, endTime: end }, windowSize: '3600s', pageSize: 10000 });
   for (const p of steps) { const v = num(p.steps?.countSum); if (v) rows.push({ metric: 'steps', ts: p.startTime, value: v }); }
-  // Heart rate: 5-minute averages computed by Google (rollUp allows at most 14 days per request)
-  for (let d = from; d < to; d = addDays(d, 14)) {
-    const e = addDays(d, 14) < to ? addDays(d, 14) : to;
-    const hr = await postPages(token, `${HEALTH}/heart-rate/dataPoints:rollUp`, { range: { startTime: midnight(d), endTime: midnight(e) }, windowSize: '300s', pageSize: 10000 });
-    for (const p of hr) { const v = num(p.heartRate?.beatsPerMinuteAvg); if (v) rows.push({ metric: 'heart_rate', ts: p.startTime, value: Math.round(v) }); }
-  }
   return rows;
+}
+
+/** 5-minute heart-rate averages from Google. rollUp allows at most 14 days per request, and a
+ *  14-day window that crosses a clock change is an hour too long, so use 13-day pieces. */
+async function readHeart(token: string, from: string, to: string) {
+  const out: any[] = [];
+  for (let d = from; d < to; d = addDays(d, 13)) {
+    const e = addDays(d, 13) < to ? addDays(d, 13) : to;
+    out.push(...await postPages(token, `${HEALTH}/heart-rate/dataPoints:rollUp`, { range: { startTime: midnight(d), endTime: midnight(e) }, windowSize: '300s', pageSize: 10000 }));
+  }
+  return out;
 }
 
 function dates(from: string, to: string) { const out = []; for (let d = from; d < to; d = addDays(d, 1)) out.push(d); return out; }
@@ -144,6 +149,22 @@ async function syncRange(db: ReturnType<typeof admin>, user: string, token: stri
     try { await read(token, from, to, daily); ok.push(key); }
     catch (e) { if (e instanceof ReconnectRequired) throw e; errors.push(`${key}: ${(e as Error).message}`); }
   }
+  // Heart rate: a per-day histogram (for strain) and, for recent days, the 5-minute samples.
+  let heart: any[] = [];
+  try {
+    heart = await readHeart(token, from, to);
+    for (const p of heart) {
+      const v = num(p.heartRate?.beatsPerMinuteAvg); if (!v) continue;
+      const day = (daily[localDate(p.startTime)] ??= {}) as any;
+      const band = String(Math.floor(v / 5) * 5);
+      const mins = Math.round((Date.parse(p.endTime) - Date.parse(p.startTime)) / 60000) || 5;
+      (day.hr_zones ??= {})[band] = (day.hr_zones[band] ?? 0) + mins;
+      const peak = num(p.heartRate?.beatsPerMinuteMax) ?? v;
+      day.hr_peak = Math.max(day.hr_peak ?? 0, Math.round(peak));
+    }
+    ok.push('hr_zones', 'hr_peak');
+  } catch (e) { if (e instanceof ReconnectRequired) throw e; errors.push(`heart rate: ${(e as Error).message}`); }
+
   // Every row carries the same columns (only metrics that were read), so an upsert never blanks other values.
   const rows = dates(from, to).map(d => {
     const r: Record<string, unknown> = { user_id: user, date: d, source: 'google-health', updated_at: new Date().toISOString() };
@@ -166,6 +187,7 @@ async function syncRange(db: ReturnType<typeof admin>, user: string, token: stri
   if (intraday) {
     try {
       const samples = await readIntraday(token, from, to);
+      for (const p of heart) { const v = num(p.heartRate?.beatsPerMinuteAvg); if (v) samples.push({ metric: 'heart_rate', ts: p.startTime, value: Math.round(v) }); }
       for (let i = 0; i < samples.length; i += 1000) {
         const { error } = await db.from('samples').upsert(samples.slice(i, i + 1000).map(s => ({ ...s, user_id: user, source: 'google-health' })), { onConflict: 'user_id,metric,ts' });
         if (error) { errors.push(`samples write: ${error.message}`); break; }

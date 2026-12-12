@@ -73,6 +73,8 @@ export function createSupabaseSource(url, key) {
         active_min: row.active_min ?? null,
         resting_hr: row.resting_hr ?? null,
         hrv: row.hrv ?? null,
+        hr_zones: row.hr_zones ?? null,
+        hr_peak: row.hr_peak ?? null,
         sleep: sleepByWake[k] || null,
       });
     }

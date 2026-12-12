@@ -9,6 +9,8 @@ create table if not exists public.daily_metrics (
   active_min  integer,
   resting_hr  integer,
   hrv         integer,          -- ms (RMSSD)
+  hr_zones    jsonb,            -- minutes per 5-bpm band, e.g. {"60": 410, "65": 220}
+  hr_peak     integer,          -- highest heart rate of the day
   source      text,
   updated_at  timestamptz not null default now(),
   primary key (user_id, date)
