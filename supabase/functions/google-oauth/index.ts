@@ -19,10 +19,17 @@ Deno.serve(async (req) => {
   if (req.method === 'GET' && url.pathname.endsWith('/callback')) {
     const state = url.searchParams.get('state') ?? '';
     const code = url.searchParams.get('code');
-    if (url.searchParams.get('error')) return back(url.searchParams.get('error')!);
+    if (url.searchParams.get('error')) {
+      console.log('callback: google returned error', url.searchParams.get('error'));
+      return back(url.searchParams.get('error')!);
+    }
     // The state must be one we issued, unused, and recent.
-    const { data: row } = await db.from('oauth_states').delete().eq('state', state).select().maybeSingle();
-    if (!row || !code || Date.now() - Date.parse(row.created_at) > STATE_TTL_MS) return back('expired');
+    const { data: row, error: stErr } = await db.from('oauth_states').delete().eq('state', state).select().maybeSingle();
+    if (stErr) console.error('callback: state lookup failed', stErr.message);
+    if (!row || !code || Date.now() - Date.parse(row.created_at) > STATE_TTL_MS) {
+      console.log('callback: rejected', { stateFound: !!row, hasCode: !!code, ageMs: row ? Date.now() - Date.parse(row.created_at) : null });
+      return back('expired');
+    }
 
     const res = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -41,6 +48,7 @@ Deno.serve(async (req) => {
       return back('failed');
     }
     const granted: string = tok.scope ?? '';
+    console.log('callback: token exchange ok', { hasRefresh: !!tok.refresh_token, scopes: granted.split(' ').length });
     const { error } = await db.from('google_connections').upsert({
       user_id: row.user_id, refresh_token: tok.refresh_token, scopes: granted,
       connected_at: new Date().toISOString(), last_error: null,
@@ -67,7 +75,8 @@ Deno.serve(async (req) => {
     const state = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
     await db.from('oauth_states').delete().lt('created_at', new Date(Date.now() - STATE_TTL_MS).toISOString());
     const { error } = await db.from('oauth_states').insert({ state, user_id: user });
-    if (error) return json({ error: error.message }, 500);
+    if (error) { console.error('start: could not save state', error.message); return json({ error: error.message }, 500); }
+    console.log('start: state issued');
     const auth = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     auth.search = new URLSearchParams({
       client_id: Deno.env.get('GOOGLE_CLIENT_ID')!,

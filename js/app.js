@@ -1,4 +1,5 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, STEP_GOAL, ACTIVE_KCAL_GOAL, ACTIVE_MIN_GOAL } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { G, LIMITS, apply as applyGoals, loadLocal as loadLocalGoals, saveLocal as saveLocalGoals } from './goals.js';
 import { createDemoSource } from './data-demo.js';
 import * as C from './charts.js';
 import * as S from './scores.js';
@@ -188,9 +189,9 @@ async function renderOverview(date, token) {
   };
   const recent = days.slice(Math.max(0, (i ?? 0) - 11), (i ?? 0) + 1);
   $('tiles').innerHTML = [
-    tile('Steps', day.steps, '', link('activity'), { goal: STEP_GOAL, delta: day.steps != null ? `${Math.round(day.steps / STEP_GOAL * 100)}% of ${C.fmt(STEP_GOAL)} goal` : '' }),
-    tile('Active calories', day.active_kcal, 'kcal', link('activity'), { goal: ACTIVE_KCAL_GOAL, delta: `Goal ${ACTIVE_KCAL_GOAL}` }),
-    tile('Active minutes', day.active_min, 'min', link('activity'), { goal: ACTIVE_MIN_GOAL, delta: `Goal ${ACTIVE_MIN_GOAL}` }),
+    tile('Steps', day.steps, '', link('activity'), { goal: G.steps, delta: day.steps != null ? `${Math.round(day.steps / G.steps * 100)}% of ${C.fmt(G.steps)} goal` : '' }),
+    tile('Active calories', day.active_kcal, 'kcal', link('activity'), { goal: G.kcal, delta: `Goal ${G.kcal}` }),
+    tile('Active minutes', day.active_min, 'min', link('activity'), { goal: G.activeMin, delta: `Goal ${G.activeMin}` }),
     tile('HRV', day.hrv, 'ms', link('heart'), { ...vsBase(day.hrv, base.hrv, false, ' ms'), spark: recent.map(d => d.hrv).filter(Boolean) }),
     tile('Resting HR', day.resting_hr, 'bpm', link('heart'), { ...vsBase(day.resting_hr, base.rhr, true, ' bpm'), spark: recent.map(d => d.resting_hr).filter(Boolean) }),
   ].join('');
@@ -215,7 +216,7 @@ async function renderOverview(date, token) {
   C.columns($('chart-week'), week.map(w => ({
     label: dayLabel(w.date), value: w.day?.steps ?? null,
     tip: `<div class="t-h">${shortDate(w.date)}</div><div class="t-row"><i style="background:${blue}"></i><b>${C.fmt(w.day?.steps)}</b>&nbsp;steps</div>`,
-  })), { color: blue, highlight: 6, ref: { value: STEP_GOAL, label: 'Goal' }, label: 'Steps per day, 7 days', onPick: k => go({ date: week[k].date }) });
+  })), { color: blue, highlight: 6, ref: { value: G.steps, label: 'Goal' }, label: 'Steps per day, 7 days', onPick: k => go({ date: week[k].date }) });
   const wv = week.map(w => w.day?.steps).filter(v => v != null);
   $('week-sub').textContent = wv.length ? `${C.fmt(Math.round(wv.reduce((a, b) => a + b, 0) / wv.length))} avg` : '';
   C.table($('table-week'), ['Day', 'Steps', 'Active kcal', 'Active min'], week.map(w => [shortDate(w.date), C.fmt(w.day?.steps), w.day?.active_kcal ?? '–', w.day?.active_min ?? '–']));
@@ -264,6 +265,7 @@ async function boot() {
   // ?demo shows the simulated data even when Supabase is configured.
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY || new URLSearchParams(location.search).has('demo')) {
     $('demo-banner').classList.remove('hidden');
+    loadLocalGoals();
     setStatus('demo', 'Demo · live');
     ctx.source = createDemoSource();
     ctx.source.start(onData);
@@ -283,12 +285,46 @@ async function boot() {
     src.onAuth(s => { if (s) location.reload(); });
     return;
   }
+  try { applyGoals(await src.getGoals()); } catch (e) { console.error('goals', e); }
+  goalStore = { save: (g) => src.saveGoals(g) };
   setupGoogle(src);
   $('signout-btn').classList.remove('hidden');
   $('signout-btn').addEventListener('click', () => src.signOut());
   setStatus('', 'Connecting…');
   src.start(onData, (st, msg) => setStatus(st === 'live' ? 'live' : '', st === 'live' ? 'Live' : st === 'error' ? 'Error: ' + msg : 'Reconnecting…'));
 }
+/* ---------- Goals ---------- */
+let goalStore = { save: async () => saveLocalGoals() };
+function openGoals() {
+  $('goals-fields').innerHTML = Object.entries(LIMITS).map(([k, l]) => `
+    <label for="goal-${k}"><span>${l.label}<small>${l.unit}</small></span>
+      <input id="goal-${k}" name="${k}" type="number" inputmode="decimal" min="${l.min}" max="${l.max}" step="${l.step}" value="${G[k]}" required></label>`).join('');
+  $('goals-msg').textContent = '';
+  $('goals-dlg').showModal();
+}
+$('goals-btn').addEventListener('click', openGoals);
+$('goals-cancel').addEventListener('click', () => $('goals-dlg').close());
+$('goals-reset').addEventListener('click', () => {
+  const defaults = { steps: 10000, kcal: 600, activeMin: 45, sleepHours: 8 };
+  for (const [k, v] of Object.entries(defaults)) $('goal-' + k).value = v;
+});
+$('goals-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = new FormData(e.target);
+  const next = Object.fromEntries([...form].map(([k, v]) => [k, Number(v)]));
+  const before = { ...G };
+  applyGoals(next);
+  $('goals-save').disabled = true;
+  try {
+    await goalStore.save({ ...G });
+    $('goals-dlg').close();
+    show({ quiet: true });
+  } catch (err) {
+    Object.assign(G, before);
+    $('goals-msg').textContent = 'Could not save: ' + err.message;
+  } finally { $('goals-save').disabled = false; }
+});
+
 /* ---------- Google (Fitbit) connection ---------- */
 function ago(t) {
   const m = Math.round((Date.now() - new Date(t)) / 60000);

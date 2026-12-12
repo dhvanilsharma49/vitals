@@ -99,6 +99,16 @@ export function createSupabaseSource(url, key) {
       return sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
     },
     async signOut() { await sb.auth.signOut(); location.reload(); },
+    async getGoals() {
+      const { data, error } = await sb.from('user_settings').select('goals').maybeSingle();
+      if (error) throw error;
+      return data?.goals || null;
+    },
+    async saveGoals(goals) {
+      const { data: { session } } = await sb.auth.getSession();
+      const { error } = await sb.from('user_settings').upsert({ user_id: session.user.id, goals, updated_at: new Date().toISOString() });
+      if (error) throw error;
+    },
     async googleStatus() {
       const { data, error } = await sb.rpc('google_status');
       if (error) throw error;

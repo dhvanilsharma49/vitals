@@ -2,7 +2,7 @@
 import * as C from './charts.js';
 import * as S from './scores.js';
 import { bounds, shift, dates, parse, todayIso, mean, sum } from './periods.js';
-import { STEP_GOAL, ACTIVE_KCAL_GOAL, ACTIVE_MIN_GOAL } from './config.js';
+import { G } from './goals.js';
 
 const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (h) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
@@ -104,9 +104,9 @@ TABS.activity = {
     const intra = await ctx.source.intraday(date);
     const isToday = date === todayIso();
     root.innerHTML = `<section class="tiles tiles-4 span-12">${[
-      tile('Steps', C.fmt(d.steps), '', { goal: STEP_GOAL, raw: d.steps, sub: d.steps != null ? `${Math.round(d.steps / STEP_GOAL * 100)}% of goal` : 'No data' }),
-      tile('Active calories', C.fmt(d.active_kcal), 'kcal', { goal: ACTIVE_KCAL_GOAL, raw: d.active_kcal, sub: `Goal ${ACTIVE_KCAL_GOAL}` }),
-      tile('Active minutes', C.fmt(d.active_min), 'min', { goal: ACTIVE_MIN_GOAL, raw: d.active_min, sub: `Goal ${ACTIVE_MIN_GOAL}` }),
+      tile('Steps', C.fmt(d.steps), '', { goal: G.steps, raw: d.steps, sub: d.steps != null ? `${Math.round(d.steps / G.steps * 100)}% of goal` : 'No data' }),
+      tile('Active calories', C.fmt(d.active_kcal), 'kcal', { goal: G.kcal, raw: d.active_kcal, sub: `Goal ${G.kcal}` }),
+      tile('Active minutes', C.fmt(d.active_min), 'min', { goal: G.activeMin, raw: d.active_min, sub: `Goal ${G.activeMin}` }),
       tile('Drain', r.sc?.drain ?? '–', '', { sub: S.drainState(r.sc?.drain) }),
     ].join('')}</section>` + card('a-hour', 'Steps by hour', { sub: isToday ? 'so far today' : '', h: 260 });
     const color = C.css('--series-1');
@@ -117,23 +117,23 @@ TABS.activity = {
   },
   range(ctx, period, date, root, prevRows, rows, months) {
     const days = rows.filter(r => r.day && r.day.steps != null);
-    const goalDays = days.filter(r => r.day.steps >= STEP_GOAL).length;
+    const goalDays = days.filter(r => r.day.steps >= G.steps).length;
     const a = avg(rows, r => r.day.steps), p = avg(prevRows, r => r.day.steps);
     const dl = delta(a, p, { period, unit: '' });
     root.innerHTML = `<section class="tiles tiles-4 span-12">${[
       tile('Avg steps / day', C.fmt(a), '', { sub: dl.text, good: dl.good }),
       tile('Total steps', C.fmt(sum(val(rows, r => r.day.steps))), ''),
       tile('Avg active calories', C.fmt(avg(rows, r => r.day.active_kcal)), 'kcal', (x => ({ sub: x.text, good: x.good }))(delta(avg(rows, r => r.day.active_kcal), avg(prevRows, r => r.day.active_kcal), { period }))),
-      tile('Goal reached', `${goalDays}`, `/ ${days.length} days`, { sub: `${C.fmt(STEP_GOAL)} steps` }),
+      tile('Goal reached', `${goalDays}`, `/ ${days.length} days`, { sub: `${C.fmt(G.steps)} steps` }),
     ].join('')}</section>`
       + card('a-steps', period === 'year' ? 'Steps · daily average by month' : 'Steps per day', { h: 260, sub: 'Tap a bar to open it' })
       + card('a-kcal', 'Active calories', { span: 6, h: 180 })
       + card('a-min', 'Active minutes', { span: 6, h: 180 });
     const color = C.css('--series-1');
     const base = { period, rows, months, color };
-    periodColumns(ctx, document.getElementById('a-steps'), { ...base, f: r => r.day.steps, unit: 'steps', ref: { value: STEP_GOAL, label: 'Goal' } });
-    periodColumns(ctx, document.getElementById('a-kcal'), { ...base, f: r => r.day.active_kcal, unit: 'kcal', ref: { value: ACTIVE_KCAL_GOAL, label: 'Goal' } });
-    periodColumns(ctx, document.getElementById('a-min'), { ...base, f: r => r.day.active_min, unit: 'min', ref: { value: ACTIVE_MIN_GOAL, label: 'Goal' } });
+    periodColumns(ctx, document.getElementById('a-steps'), { ...base, f: r => r.day.steps, unit: 'steps', ref: { value: G.steps, label: 'Goal' } });
+    periodColumns(ctx, document.getElementById('a-kcal'), { ...base, f: r => r.day.active_kcal, unit: 'kcal', ref: { value: G.kcal, label: 'Goal' } });
+    periodColumns(ctx, document.getElementById('a-min'), { ...base, f: r => r.day.active_min, unit: 'min', ref: { value: G.activeMin, label: 'Goal' } });
   },
 };
 
@@ -198,7 +198,7 @@ TABS.sleep = {
       tickEvery = period === 'month' ? (innerWidth < 640 ? 7 : 5) : 1;
       onPick = i => all[i] <= todayIso() && ctx.go({ period: 'day', date: all[i] });
     }
-    C.columns(document.getElementById('s-stages'), data, { onPick, tickEvery, yFormat: v => `${Math.round(v * 10) / 10}h`, ref: { value: 8, label: 'Target' }, label: 'Sleep stages', valueLabel: false });
+    C.columns(document.getElementById('s-stages'), data, { onPick, tickEvery, yFormat: v => `${Math.round(v * 10) / 10}h`, ref: { value: G.sleepHours, label: 'Goal' }, label: 'Sleep stages', valueLabel: false });
     document.getElementById('s-legend').innerHTML = order.slice().reverse().map(k => `<span><i style="background:${C.css(stage(k).var)}"></i>${stage(k).name}</span>`).join('');
     tableRows = data.filter(d => d.mins).map(d => [d.name, ...['deep', 'light', 'rem', 'awake'].map(k => hm(d.mins[k]))]);
     C.table(document.getElementById('s-stages-table'), ['Night', 'Deep', 'Light', 'REM', 'Awake'], tableRows);
