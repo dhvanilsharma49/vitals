@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Vitals</title>
-  <script type="importmap" id="versions">{"imports":{"./js/app.js":"./js/app.js?v=181526ee","./js/charts.js":"./js/charts.js?v=cf56888a","./js/config.js":"./js/config.js?v=1471105c","./js/data-demo.js":"./js/data-demo.js?v=83a84bc9","./js/data-supabase.js":"./js/data-supabase.js?v=c70aeb70","./js/detail.js":"./js/detail.js?v=f62c38e4","./js/goals.js":"./js/goals.js?v=2add754e","./js/periods.js":"./js/periods.js?v=78d0538f","./js/scores.js":"./js/scores.js?v=b2c2a762"}}</script>
-  <link rel="stylesheet" href="css/styles.css?v=55175c96" />
+  <script type="importmap" id="versions">{"imports":{"./js/app.js":"./js/app.js?v=acb0eb0c","./js/charts.js":"./js/charts.js?v=cf56888a","./js/config.js":"./js/config.js?v=1471105c","./js/data-demo.js":"./js/data-demo.js?v=83a84bc9","./js/data-supabase.js":"./js/data-supabase.js?v=6521bfe4","./js/detail.js":"./js/detail.js?v=f62c38e4","./js/goals.js":"./js/goals.js?v=2add754e","./js/periods.js":"./js/periods.js?v=78d0538f","./js/scores.js":"./js/scores.js?v=b2c2a762"}}</script>
+  <link rel="stylesheet" href="css/styles.css?v=8a506fd4" />
 </head>
 <body>
   <div class="app viz-root">
@@ -24,6 +24,7 @@
         <a href="#/recovery" data-tab="recovery"><span aria-hidden="true">↻</span>Recovery</a>
       </nav>
       <div class="topbar-right">
+        <select class="chip profile-select hidden" id="profile-select" aria-label="Whose data to show"></select>
         <span class="status-pill" id="live-pill"><span class="dot"></span><span id="live-text">Connecting…</span></span>
         <button class="chip" id="goals-btn" aria-label="Goals and account settings">Settings</button>
         <button class="icon-btn" id="theme-btn" aria-label="Toggle light and dark theme" title="Theme">◐</button>
@@ -42,7 +43,9 @@
 
     <section class="card signin hidden" id="signin-card">
       <h2>Sign in</h2>
-      <p class="subtle">Your health data is private. Sign in with your password, or get a sign-in link by email.</p>
+      <p class="subtle">Your health data is private. Sign in once and this device stays signed in.</p>
+      <button type="button" class="btn google-signin" id="google-signin-btn">Continue with Google</button>
+      <p class="subtle or">or with email</p>
       <form id="signin-form" class="signin-form stack">
         <input type="email" id="signin-email" required placeholder="you@example.com" autocomplete="username" />
         <input type="password" id="signin-password" placeholder="Password" autocomplete="current-password" />
@@ -52,7 +55,10 @@
         </div>
       </form>
       <p class="subtle" id="signin-msg" aria-live="polite"></p>
+      <p class="hint ios-tip hidden" id="ios-tip">On iPhone or iPad: after signing in, tap <b>Share → Add to Home Screen</b>. The Home Screen app stays signed in.</p>
     </section>
+
+    <div class="banner viewing hidden" id="viewing-banner" role="note"></div>
 
     <!-- Period bar: shared by every tab -->
     <div class="period-bar hidden" id="period-bar">
@@ -130,10 +136,28 @@
   <dialog class="dlg" id="goals-dlg" aria-labelledby="goals-h">
     <form id="goals-form" method="dialog">
       <h2 id="goals-h">Settings</h2>
+      <div id="goals-box">
       <h3 class="mini-h">Daily goals</h3>
       <p class="subtle">Used for the progress bars, goal lines and "goal reached" counts. Your sleep goal also sets the duration target in the Sleep score.</p>
       <div id="goals-fields" class="goal-fields"></div>
       <p class="subtle" id="goals-msg" aria-live="polite"></p>
+      </div>
+      <p class="subtle hidden" id="goals-readonly">You're viewing someone else's data. Their goals are theirs to change; switch back to your own profile to edit yours.</p>
+      <div class="account hidden" id="sharing-box">
+        <h3 class="mini-h">Share my data</h3>
+        <p class="subtle">People you add here can view your dashboard (read-only) after signing in to Vitals with that email. You can stop sharing at any time.</p>
+        <ul class="share-list" id="share-out"></ul>
+        <div class="row">
+          <input type="email" id="share-email" placeholder="Their email" autocomplete="off" />
+          <input type="text" id="share-name" maxlength="40" placeholder="Your name for them (e.g. Mom)" />
+          <button type="button" class="chip" id="share-add">Share</button>
+        </div>
+        <p class="subtle" id="share-msg" aria-live="polite"></p>
+        <div id="share-in-box" class="hidden">
+          <h3 class="mini-h">Shared with you</h3>
+          <ul class="share-list" id="share-in"></ul>
+        </div>
+      </div>
       <div class="account hidden" id="account-box">
         <h3 class="mini-h">Sign-in password</h3>
         <p class="subtle">Set a password so your phone and iPad can sign in without an email link.</p>
@@ -153,6 +177,6 @@
   </dialog>
 
   <div class="tooltip" id="tooltip" role="status" aria-live="polite"></div>
-  <script type="module" src="js/app.js?v=181526ee"></script>
+  <script type="module" src="js/app.js?v=acb0eb0c"></script>
 </body>
 </html>

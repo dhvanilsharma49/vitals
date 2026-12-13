@@ -73,3 +73,14 @@ Both refit from your full history every time the dashboard loads, so they sharpe
 ### Publishing
 
 Run `python3 tools/stamp.py` before each push. It tags every JS and CSS file in `index.html` with a version based on its content, so browsers (including home-screen apps) fetch changed files right away instead of serving a cached copy.
+
+### Sharing
+
+In **Settings → Share my data**, an account owner can add someone's email. That person signs in to Vitals with that email and picks the owner from the profile menu at the top. Access is read-only. Either side can end it, and it stops immediately.
+
+Access is enforced by row-level security in the database, not just in the page:
+- `private.can_view(owner)` allows your own rows, or rows whose owner shared with your **confirmed** email.
+- Viewers can never write, can't see Google tokens, and can't create shares for someone else.
+- `supabase/migrations/20261213000000_sharing.sql` and `…000100_private_helpers.sql` hold the rules.
+
+Sign-in supports **Continue with Google** (Supabase Google provider, using the same OAuth client) and email/password. On iPhone, adding the site to the Home Screen keeps the session.

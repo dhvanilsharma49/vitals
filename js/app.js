@@ -280,6 +280,14 @@ async function boot() {
     setStatus('', 'Signed out');
     $('goals-btn').classList.add('hidden'); // settings need a signed-in account
     $('signin-card').classList.remove('hidden');
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    $('ios-tip').classList.toggle('hidden', !ios || standalone);
+    $('google-signin-btn').addEventListener('click', async () => {
+      $('google-signin-btn').disabled = true;
+      const { error } = await src.signInWithGoogle();
+      if (error) { $('signin-msg').textContent = /provider is not enabled/i.test(error.message) ? 'Google sign-in is not switched on yet. Use email for now.' : error.message; $('google-signin-btn').disabled = false; }
+    });
     $('signin-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const pw = $('signin-password').value;
@@ -300,6 +308,29 @@ async function boot() {
     src.onAuth(s => { if (s) location.reload(); });
     return;
   }
+  // Whose data: your own, or a profile someone shared with you (remembered per device).
+  let shares = { mine: [], withMe: [] };
+  try { shares = await src.shares(); } catch (e) { console.error('shares', e); }
+  const profiles = [{ id: src.me, label: 'You' }, ...shares.withMe.map(s => ({ id: s.owner_id, label: s.owner_name || s.owner_email, email: s.owner_email }))];
+  const saved = localStorage.getItem('profile');
+  const current = profiles.find(p => p.id === saved) || profiles[0];
+  src.setProfile(current.id);
+  const viewingOther = current.id !== src.me;
+  if (profiles.length > 1) {
+    const sel = $('profile-select');
+    sel.innerHTML = profiles.map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join('');
+    sel.value = current.id;
+    sel.classList.remove('hidden');
+    sel.addEventListener('change', () => { localStorage.setItem('profile', sel.value); location.reload(); });
+  }
+  if (viewingOther) {
+    $('viewing-banner').innerHTML = `Viewing <strong>${esc(current.label)}</strong>'s data (shared by ${esc(current.email)}). Read-only.`;
+    $('viewing-banner').classList.remove('hidden');
+    $('goals-box').classList.add('hidden'); $('goals-reset').classList.add('hidden'); $('goals-save').classList.add('hidden');
+    $('goals-readonly').classList.remove('hidden');
+  }
+  setupSharing(src, shares);
+
   try { applyGoals(await src.getGoals()); } catch (e) { console.error('goals', e); }
   goalStore = { save: (g) => src.saveGoals(g) };
   $('account-box').classList.remove('hidden');
@@ -311,7 +342,7 @@ async function boot() {
     $('password-msg').textContent = error ? 'Could not set password: ' + error.message : 'Password set. Sign in on your phone with your email and this password.';
     if (!error) $('new-password').value = '';
   });
-  setupGoogle(src);
+  if (viewingOther) setupViewedSync(src); else setupGoogle(src);
   $('signout-btn').classList.remove('hidden');
   $('signout-btn').addEventListener('click', () => src.signOut());
   setStatus('', 'Connecting…');
@@ -334,6 +365,7 @@ $('goals-reset').addEventListener('click', () => {
 });
 $('goals-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!$('goals-save').offsetParent) return; // read-only while viewing someone else's profile
   const form = new FormData(e.target);
   const next = Object.fromEntries([...form].map(([k, v]) => [k, Number(v)]));
   const before = { ...G };
@@ -349,6 +381,67 @@ $('goals-form').addEventListener('submit', async (e) => {
     $('goals-msg').textContent = 'Could not save: ' + err.message;
   } finally { $('goals-save').disabled = false; }
 });
+
+/* ---------- Sharing ---------- */
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function setupSharing(src, shares) {
+  $('sharing-box').classList.remove('hidden');
+  const render = () => {
+    $('share-out').innerHTML = shares.mine.map(s => `<li><span>${esc(s.viewer_email)}${s.owner_name ? ` <span class="subtle">· sees you as ${esc(s.owner_name)}</span>` : ''}</span>
+      <button type="button" class="chip" data-out="${esc(s.viewer_email)}">Stop sharing</button></li>`).join('')
+      || '<li><span class="subtle">Not shared with anyone.</span></li>';
+    $('share-in-box').classList.toggle('hidden', !shares.withMe.length);
+    $('share-in').innerHTML = shares.withMe.map(s => `<li><span>${esc(s.owner_name || s.owner_email)} <span class="subtle">· ${esc(s.owner_email)}</span></span>
+      <button type="button" class="chip" data-in="${esc(s.owner_id)}" data-email="${esc(s.viewer_email)}">Remove</button></li>`).join('');
+  };
+  const reload = async () => { shares = await src.shares(); render(); };
+  $('share-out').onclick = async (e) => {
+    const email = e.target.dataset?.out; if (!email) return;
+    if (!confirm(`Stop sharing your data with ${email}? They lose access immediately.`)) return;
+    try { await src.removeShare(src.me, email); await reload(); $('share-msg').textContent = `Stopped sharing with ${email}.`; }
+    catch (err) { $('share-msg').textContent = 'Could not stop sharing: ' + err.message; }
+  };
+  $('share-in').onclick = async (e) => {
+    const owner = e.target.dataset?.in; if (!owner) return;
+    if (!confirm('Remove this shared profile? The owner would have to share again for you to see it.')) return;
+    try {
+      await src.removeShare(owner, e.target.dataset.email);
+      if (localStorage.getItem('profile') === owner) localStorage.removeItem('profile');
+      location.reload();
+    } catch (err) { $('share-msg').textContent = 'Could not remove: ' + err.message; }
+  };
+  for (const id of ['share-email', 'share-name']) $(id).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('share-add').click(); } };
+  $('new-password').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('set-password-btn').click(); } };
+  $('share-add').onclick = async () => {
+    const input = $('share-email');
+    const email = input.value.trim().toLowerCase();
+    if (!input.checkValidity() || !email.includes('@')) { $('share-msg').textContent = 'Enter a valid email address.'; return; }
+    $('share-add').disabled = true;
+    try {
+      await src.addShare(email, $('share-name').value);
+      input.value = ''; await reload();
+      $('share-msg').textContent = `Shared. ${email} can now sign in to Vitals with that email and pick your name from the menu at the top.`;
+    } catch (err) {
+      $('share-msg').textContent = /duplicate|unique/i.test(err.message) ? 'Already shared with that email.' : 'Could not share: ' + err.message;
+    } finally { $('share-add').disabled = false; }
+  };
+  render();
+}
+
+/* Viewing someone else's profile: show how fresh their data is, but none of their account controls. */
+async function setupViewedSync(src) {
+  $('google-banner').classList.add('hidden');
+  $('sync-btn').classList.add('hidden'); $('reconnect-btn').classList.add('hidden'); $('expiry-text').textContent = '';
+  const refresh = async () => {
+    try {
+      const st = await src.profileStatus();
+      $('sync-line').classList.remove('hidden');
+      $('sync-text').textContent = st.connected ? (st.last_sync_at ? `Their data synced ${ago(st.last_sync_at)}` : 'Their first sync is running…') : 'They have not connected their watch data yet.';
+    } catch (e) { console.error(e); }
+  };
+  await refresh();
+  setInterval(refresh, 60000);
+}
 
 /* ---------- Google (Fitbit) connection ---------- */
 function ago(t) {

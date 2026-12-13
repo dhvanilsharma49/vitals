@@ -30,12 +30,16 @@
   <p>Vitals never writes to, changes or deletes anything in your Google account.</p>
 
   <h2>How the data is used</h2>
-  <p>The data is used only to show charts, scores and insights on your own dashboard. It is not used for advertising,
-    not sold, not shared with anyone, and not used to train AI or machine-learning models.</p>
+  <p>The data is used only to show charts, scores and insights on your dashboard. It is not used for advertising,
+    not sold, and not used to train general AI or machine-learning models. Personal scores (such as strain) are fitted to
+    your own data only, in your browser, and are not shared or reused for anyone else.</p>
+  <p>Your data is shared with another person only if you choose to: in Settings you can add someone's email so they can
+    view your dashboard, read-only, after signing in to Vitals with that email. You can stop sharing at any time and
+    their access ends immediately. People you share with never see your Google connection or its access tokens.</p>
 
   <h2>Where the data is stored</h2>
   <p>Data is stored in a private database (Supabase) protected by row-level security: only the signed-in account it belongs
-    to can read it. The Google access token is stored on the server only and is never sent to the browser.
+    to (and anyone that account has chosen to share with) can read it. The Google access token is stored on the server only and is never sent to the browser.
     Detailed heart-rate and hourly step samples are deleted automatically after about 13 months.</p>
 
   <h2>Google API Services User Data Policy</h2>
@@ -47,6 +51,7 @@
   <ul>
     <li>Disconnect at any time from your <a href="https://myaccount.google.com/connections">Google account connections</a>.
       The sync stops immediately.</li>
+    <li>Stop sharing with any person from Settings → Share my data.</li>
     <li>Ask for all of your stored data to be deleted by emailing the address below.</li>
   </ul>
 

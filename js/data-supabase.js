@@ -31,10 +31,12 @@ function bucketSamples(rows) {
 export function createSupabaseSource(url, key) {
   const sb = createClient(url, key);
   const cache = new Map();
+  let me = null;       // signed-in user id
+  let profile = null;  // whose data is shown: me, or someone who shared with me
 
   async function samplesFor(date) {
     const start = new Date(date + 'T00:00'), end = new Date(start); end.setDate(end.getDate() + 1);
-    const rows = await all(() => sb.from('samples').select('metric,ts,value')
+    const rows = await all(() => sb.from('samples').select('metric,ts,value').eq('user_id', profile)
       .gte('ts', start.toISOString()).lt('ts', end.toISOString()).order('ts'));
     return bucketSamples(rows);
   }
@@ -43,8 +45,8 @@ export function createSupabaseSource(url, key) {
     const today = todayIso();
     const from = addDays(today, -HISTORY_DAYS);
     const [daily, sleep, live] = await Promise.all([
-      all(() => sb.from('daily_metrics').select('*').gte('date', from).order('date')),
-      all(() => sb.from('sleep_sessions').select('*').gte('end_ts', new Date(from + 'T00:00').toISOString()).order('end_ts')),
+      all(() => sb.from('daily_metrics').select('*').eq('user_id', profile).gte('date', from).order('date')),
+      all(() => sb.from('sleep_sessions').select('*').eq('user_id', profile).gte('end_ts', new Date(from + 'T00:00').toISOString()).order('end_ts')),
       samplesFor(today),
     ]);
 
@@ -101,7 +103,33 @@ export function createSupabaseSource(url, key) {
       // A stored session can outlive its server session (e.g. signed out elsewhere): confirm it.
       const { error } = await sb.auth.getUser();
       if (error) { await sb.auth.signOut({ scope: 'local' }); return null; }
+      me = profile = data.session.user.id;
       return data.session;
+    },
+    get me() { return me; },
+    get profile() { return profile; },
+    setProfile(id) { profile = id; cache.clear(); },
+    async signInWithGoogle() {
+      return sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
+    },
+    /* Sharing: rows I own (people I share with) and rows addressed to me (people sharing with me). */
+    async shares() {
+      const { data, error } = await sb.from('shares').select('*').order('created_at');
+      if (error) throw error;
+      return { mine: data.filter(s => s.owner_id === me), withMe: data.filter(s => s.owner_id !== me) };
+    },
+    async addShare(email, name) {
+      const { error } = await sb.from('shares').insert({ owner_id: me, viewer_email: email.trim().toLowerCase(), owner_name: name?.trim() || null });
+      if (error) throw error;
+    },
+    async removeShare(ownerId, viewerEmail) {
+      const { error } = await sb.from('shares').delete().eq('owner_id', ownerId).eq('viewer_email', viewerEmail);
+      if (error) throw error;
+    },
+    async profileStatus() {
+      const { data, error } = await sb.rpc('profile_status', { owner: profile });
+      if (error) throw error;
+      return data?.[0] || { connected: false };
     },
     onAuth(cb) { sb.auth.onAuthStateChange((_e, s) => cb(s)); },
     async signIn(email) {
@@ -116,11 +144,12 @@ export function createSupabaseSource(url, key) {
     // 'local' signs out only this device; the default would end every device's session.
     async signOut() { await sb.auth.signOut({ scope: 'local' }); location.reload(); },
     async getGoals() {
-      const { data, error } = await sb.from('user_settings').select('goals').maybeSingle();
+      const { data, error } = await sb.from('user_settings').select('goals').eq('user_id', profile).maybeSingle();
       if (error) throw error;
       return data?.goals || null;
     },
     async saveGoals(goals) {
+      if (profile !== me) throw new Error("Can't change someone else's goals");
       const { data: { session } } = await sb.auth.getSession();
       const { error } = await sb.from('user_settings').upsert({ user_id: session.user.id, goals, updated_at: new Date().toISOString() });
       if (error) throw error;
@@ -152,10 +181,11 @@ export function createSupabaseSource(url, key) {
         }, 400);
       };
       refresh();
+      const filter = `user_id=eq.${profile}`;
       sb.channel('health')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_metrics' }, refresh)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'samples' }, refresh)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'sleep_sessions' }, refresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_metrics', filter }, refresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'samples', filter }, refresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'sleep_sessions', filter }, refresh)
         .subscribe(status => onStatus?.(status === 'SUBSCRIBED' ? 'live' : status.toLowerCase()));
       document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
     },
