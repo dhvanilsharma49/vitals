@@ -23,7 +23,7 @@ const PERIODS = ['day', 'week', 'month', 'year'];
 function parseHash() {
   const [tab, period, date] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
   const t = TABS.includes(tab) ? tab : 'overview';
-  const p = t === 'overview' ? 'day' : PERIODS.includes(period) ? period : (sessionStorage.getItem('period') || 'week');
+  const p = t === 'overview' ? 'day' : PERIODS.includes(period) ? period : (sessionStorage.getItem('period') || 'day');
   let d = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : route.date || todayIso();
   if (d > todayIso()) d = todayIso();
   return { tab: t, period: p, date: d };
@@ -104,7 +104,7 @@ function updatePeriodBar() {
   $('today-btn').classList.toggle('hidden', start <= t && t <= end);
   document.querySelectorAll('#tabs a').forEach(a => {
     const tab = a.dataset.tab;
-    a.href = tab === 'overview' ? `#/overview/day/${route.date}` : `#/${tab}/${route.tab === 'overview' ? (sessionStorage.getItem('period') || 'week') : route.period}/${route.date}`;
+    a.href = tab === 'overview' ? `#/overview/day/${route.date}` : `#/${tab}/${route.tab === 'overview' ? (sessionStorage.getItem('period') || 'day') : route.period}/${route.date}`;
     if (tab === route.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
 }
