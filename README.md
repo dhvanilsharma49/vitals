@@ -11,6 +11,35 @@ Fitbit / Pixel Watch / Android ─► Google Health API ─► sync job ─► S
 - **Backend:** Supabase (free tier) for the Postgres database, realtime updates, email sign-in, and Edge Functions.
 - **Privacy:** every table has row-level security, so only you can read your data after signing in. The public site shows a sign-in screen to everyone else.
 
+## Screenshots
+
+Overview (demo data):
+
+![Overview](docs/screenshots/overview.png)
+
+| Activity | Sleep |
+|---|---|
+| ![Activity](docs/screenshots/activity.png) | ![Sleep](docs/screenshots/sleep.png) |
+
+| Heart | Recovery |
+|---|---|
+| ![Heart](docs/screenshots/heart.png) | ![Recovery](docs/screenshots/recovery.png) |
+
+## Features
+
+- **Overview:** readiness, sleep and strain scores with plain-language summaries, key metric tiles (steps, active calories, active minutes, HRV, resting HR) with sparklines, and a short list of insights.
+- **Activity:** hourly steps for any day, and weekly step totals against your goal.
+- **Sleep:** sleep stages timeline, duration and score by night, and bedtime consistency.
+- **Heart:** 5-minute heart rate, 30-day HRV and resting HR trends.
+- **Recovery:** daily readiness and strain bars, "primed days" count, and the personal model status (see below).
+- **Periods and drill-down:** Day, Week, Month and Year views with navigation, swipe gestures, and tap-to-open on any bar.
+- **Real-time updates:** new data from the sync or `/ingest` appears on screen without a reload.
+- **Settings:** daily goals (steps, active calories, active minutes, sleep), share your data read-only with another email, and set a sign-in password.
+- **Sign-in:** Google (same OAuth client as the sync), or email and password. Light and dark themes, with a toggle in the header.
+- **Demo mode:** runs on simulated data with no account needed (see below).
+- **Installable on iPhone:** add to Home Screen; the session is kept.
+- **Privacy policy:** `privacy.html`, linked for Google OAuth branding.
+
 ## Navigating
 
 - **Tabs:** Overview, Activity, Sleep, Heart, Recovery. On phones the tabs sit in a bar at the bottom.
@@ -50,7 +79,7 @@ With `js/config.js` empty, the page uses **simulated** data that ticks up every 
      -d '{"daily":[{"date":"2026-12-12","steps":5000,"resting_hr":58,"hrv":60}]}'
    ```
    The dashboard updates within a second.
-7. **Google Health sync:** this is the next step (`supabase/functions/google-health-sync`). It signs in with Google OAuth, pulls steps, heart rate, HRV and sleep every few minutes, and posts them to the database.
+7. **Google Health sync:** the Edge Functions `supabase/functions/google-oauth` (Google sign-in and token storage) and `supabase/functions/google-sync` (pulls steps, heart rate, HRV and sleep every few minutes and writes them to the database) do this. Shared helpers live in `supabase/functions/_shared/google.ts`. Deploy them with `supabase functions deploy google-oauth` and `supabase functions deploy google-sync`. Apply the migrations in `supabase/migrations/` in order, or use `supabase/schema.sql` for a fresh project.
 
 ## Scores (simple heuristics, not medical advice)
 
