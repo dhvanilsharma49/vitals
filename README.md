@@ -25,6 +25,16 @@ Overview (demo data):
 |---|---|
 | ![Heart](docs/screenshots/heart.png) | ![Recovery](docs/screenshots/recovery.png) |
 
+Phone (390 px wide, demo data):
+
+| Overview | Activity | Sleep |
+|---|---|---|
+| ![Overview on phone](docs/screenshots/phone-overview.png) | ![Activity on phone](docs/screenshots/phone-activity.png) | ![Sleep on phone](docs/screenshots/phone-sleep.png) |
+
+| Heart | Recovery |
+|---|---|
+| ![Heart on phone](docs/screenshots/phone-heart.png) | ![Recovery on phone](docs/screenshots/phone-recovery.png) |
+
 ## Features
 
 - **Overview:** readiness, sleep and strain scores with plain-language summaries, key metric tiles (steps, active calories, active minutes, HRV, resting HR) with sparklines, and a short list of insights.
