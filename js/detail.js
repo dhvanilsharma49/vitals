@@ -105,7 +105,7 @@ TABS.activity = {
     const isToday = date === todayIso();
     root.innerHTML = `<section class="tiles tiles-4 span-12">${[
       tile('Steps', C.fmt(d.steps), '', { goal: G.steps, raw: d.steps, sub: d.steps != null ? `${Math.round(d.steps / G.steps * 100)}% of goal` : 'No data' }),
-      tile('Active calories', C.fmt(d.active_kcal), 'kcal', { goal: G.kcal, raw: d.active_kcal, sub: `Goal ${G.kcal}` }),
+      tile('Active calories', C.fmt(d.active_kcal), 'kcal', { goal: G.kcal, raw: d.active_kcal, sub: `Goal ${G.kcal}${G.kcalAuto ? ' · auto' : ''}` }),
       tile('Active minutes', C.fmt(d.active_min), 'min', { goal: G.activeMin, raw: d.active_min, sub: `Goal ${G.activeMin}` }),
       tile('Strain', S.fmtStrain(r.sc?.strain?.value), '/21', { sub: S.strainState(r.sc?.strain?.value) + (r.sc?.strain?.estimated ? ' · est.' : '') }),
     ].join('')}</section>` + card('a-hour', 'Steps by hour', { sub: isToday ? 'so far today' : '', h: 260 });

@@ -301,6 +301,8 @@ a.tile:hover, a.score:hover { outline: 1px solid var(--axis); outline-offset: 2p
 .goal-fields { display: grid; gap: 12px; margin: 16px 0 8px; }
 .goal-fields label { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 10px; font-size: 14px; }
 .goal-fields label small { display: block; color: var(--text-secondary); font-size: 12px; }
+.goal-fields label.goal-auto { grid-template-columns: 20px 1fr; align-items: start; margin-top: -6px; }
+.goal-fields input[readonly] { opacity: .6; }
 .goal-fields input { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font: 600 15px var(--font); text-align: right; font-variant-numeric: tabular-nums; }
 .dlg-actions { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; margin-top: 12px; }
 
