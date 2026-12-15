@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
-import { G, LIMITS, apply as applyGoals, loadLocal as loadLocalGoals, saveLocal as saveLocalGoals } from './goals.js';
+import { G, LIMITS, AUTO_KCAL, autoKcal, refreshAuto, apply as applyGoals, loadLocal as loadLocalGoals, saveLocal as saveLocalGoals } from './goals.js';
 import { createDemoSource } from './data-demo.js';
 import * as C from './charts.js';
 import * as S from './scores.js';
@@ -113,6 +113,7 @@ function updatePeriodBar() {
 function onData(data) {
   const firstLoad = !ctx.data;
   ctx.data = data;
+  refreshAuto(data.days, todayIso());
   ctx.scores = S.computeAll(data.days);
   ctx.idx = new Map(data.days.map((d, i) => [d.date, i]));
   $('foot').textContent = data.updatedAt ? `Last update ${time(data.updatedAt)}` : 'Waiting for first sync';
@@ -192,7 +193,7 @@ async function renderOverview(date, token) {
   const recent = days.slice(Math.max(0, (i ?? 0) - 11), (i ?? 0) + 1);
   $('tiles').innerHTML = [
     tile('Steps', day.steps, '', link('activity'), { goal: G.steps, delta: day.steps != null ? `${Math.round(day.steps / G.steps * 100)}% of ${C.fmt(G.steps)} goal` : '' }),
-    tile('Active calories', day.active_kcal, 'kcal', link('activity'), { goal: G.kcal, delta: `Goal ${G.kcal}` }),
+    tile('Active calories', day.active_kcal, 'kcal', link('activity'), { goal: G.kcal, delta: `Goal ${G.kcal}${G.kcalAuto ? ' · auto' : ''}` }),
     tile('Active minutes', day.active_min, 'min', link('activity'), { goal: G.activeMin, delta: `Goal ${G.activeMin}` }),
     tile('HRV', day.hrv, 'ms', link('heart'), { ...vsBase(day.hrv, base.hrv, false, ' ms'), spark: recent.map(d => d.hrv).filter(Boolean) }),
     tile('Resting HR', day.resting_hr, 'bpm', link('heart'), { ...vsBase(day.resting_hr, base.rhr, true, ' bpm'), spark: recent.map(d => d.resting_hr).filter(Boolean) }),
@@ -350,10 +351,16 @@ async function boot() {
 }
 /* ---------- Goals ---------- */
 let goalStore = { save: async () => saveLocalGoals() };
+function autoNote() {
+  const v = ctx.data ? autoKcal(ctx.data.days, todayIso()) : null;
+  return v ? `Right now that is ${v} kcal. It updates as new days arrive.` : `Needs ${AUTO_KCAL.minDays} days of data. Until then ${G.kcal} kcal is used.`;
+}
 function openGoals() {
   $('goals-fields').innerHTML = Object.entries(LIMITS).map(([k, l]) => `
     <label for="goal-${k}"><span>${l.label}<small>${l.unit}</small></span>
-      <input id="goal-${k}" name="${k}" type="number" inputmode="decimal" min="${l.min}" max="${l.max}" step="${l.step}" value="${G[k]}" required></label>`).join('');
+      <input id="goal-${k}" name="${k}" type="number" inputmode="decimal" min="${l.min}" max="${l.max}" step="${l.step}" value="${G[k]}"${k === 'kcal' && G.kcalAuto ? ' readonly' : ''} required></label>
+    ${k === 'kcal' ? `<label class="goal-auto"><input type="checkbox" id="goal-kcalAuto" name="kcalAuto"${G.kcalAuto ? ' checked' : ''}><span>Set automatically from my last ${AUTO_KCAL.days} days<small>${autoNote()}</small></span></label>` : ''}`).join('');
+  $('goal-kcalAuto').addEventListener('change', (e) => { $('goal-kcal').readOnly = e.target.checked; });
   $('goals-msg').textContent = '';
   $('goals-dlg').showModal();
 }
@@ -362,14 +369,17 @@ $('goals-cancel').addEventListener('click', () => $('goals-dlg').close());
 $('goals-reset').addEventListener('click', () => {
   const defaults = { steps: 10000, kcal: 600, activeMin: 45, sleepHours: 8, maxHr: 0 };
   for (const [k, v] of Object.entries(defaults)) $('goal-' + k).value = v;
+  $('goal-kcalAuto').checked = true; $('goal-kcal').readOnly = true;
 });
 $('goals-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!$('goals-save').offsetParent) return; // read-only while viewing someone else's profile
   const form = new FormData(e.target);
   const next = Object.fromEntries([...form].map(([k, v]) => [k, Number(v)]));
+  next.kcalAuto = form.has('kcalAuto');
   const before = { ...G };
   applyGoals(next);
+  if (ctx.data) refreshAuto(ctx.data.days, todayIso());
   $('goals-save').disabled = true;
   try {
     await goalStore.save({ ...G });
