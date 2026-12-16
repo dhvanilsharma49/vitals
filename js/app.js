@@ -264,6 +264,14 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => show
 
 /* ---------- Boot ---------- */
 async function boot() {
+  // Opening the dashboard always lands on today's Day view. An old link or bookmark to an earlier day, week or month,
+  // and the period remembered from earlier in the session, are reset; switching afterwards works as usual.
+  sessionStorage.removeItem('period');
+  {
+    const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
+    const [tab, period] = path.split('/');
+    if (period) history.replaceState(null, '', `#/${TABS.includes(tab) ? tab : 'overview'}/day/${todayIso()}${query ? '?' + query : ''}`);
+  }
   route = parseHash();
   // ?demo shows the simulated data even when Supabase is configured.
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY || new URLSearchParams(location.search).has('demo')) {
