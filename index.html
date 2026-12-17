@@ -9,17 +9,18 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Vitals</title>
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
-  <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32" />
-  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-  <script type="importmap" id="versions">{"imports":{"./js/app.js":"./js/app.js?v=b24c2b6a","./js/charts.js":"./js/charts.js?v=cf56888a","./js/config.js":"./js/config.js?v=1471105c","./js/data-demo.js":"./js/data-demo.js?v=83a84bc9","./js/data-supabase.js":"./js/data-supabase.js?v=6521bfe4","./js/detail.js":"./js/detail.js?v=f62c38e4","./js/goals.js":"./js/goals.js?v=2add754e","./js/periods.js":"./js/periods.js?v=78d0538f","./js/scores.js":"./js/scores.js?v=b2c2a762"}}</script>
-  <link rel="stylesheet" href="css/styles.css?v=8a506fd4" />
+  <link rel="icon" href="icons/icon.svg?v=2" type="image/svg+xml" />
+  <link rel="icon" href="icons/favicon-32.png?v=2" type="image/png" sizes="32x32" />
+  <link rel="icon" href="icons/icon-192.png?v=2" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2" />
+  <script type="importmap" id="versions">{"imports":{"./js/app.js":"./js/app.js?v=3cc385d8","./js/charts.js":"./js/charts.js?v=cf56888a","./js/config.js":"./js/config.js?v=1471105c","./js/data-demo.js":"./js/data-demo.js?v=83a84bc9","./js/data-supabase.js":"./js/data-supabase.js?v=6521bfe4","./js/detail.js":"./js/detail.js?v=9da04cf3","./js/goals.js":"./js/goals.js?v=6537bfd4","./js/periods.js":"./js/periods.js?v=78d0538f","./js/scores.js":"./js/scores.js?v=b2c2a762"}}</script>
+  <link rel="stylesheet" href="css/styles.css?v=bb38be68" />
 </head>
 <body>
   <div class="app viz-root">
     <header class="topbar">
-      <h1 class="brand">Vitals</h1>
+      <div class="brand-row"><a class="logo" href="#/overview" aria-label="Vitals home"><svg viewBox="0 0 64 64" width="30" height="30" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 30h10l16 22 14-40 6 18h6"/></svg></a>
+        <h1 class="brand">Vitals</h1></div>
       <nav class="tabs" id="tabs" aria-label="Sections">
         <a href="#/overview" data-tab="overview"><span aria-hidden="true">◎</span>Overview</a>
         <a href="#/activity" data-tab="activity"><span aria-hidden="true">⚑</span>Activity</a>
@@ -181,6 +182,6 @@
   </dialog>
 
   <div class="tooltip" id="tooltip" role="status" aria-live="polite"></div>
-  <script type="module" src="js/app.js?v=b24c2b6a"></script>
+  <script type="module" src="js/app.js?v=3cc385d8"></script>
 </body>
 </html>

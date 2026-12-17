@@ -84,6 +84,9 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 /* ---------- Top bar ---------- */
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 4px 16px; }
 .brand { font-size: 26px; letter-spacing: -0.02em; }
+.brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.logo { display: grid; color: var(--series-1); border-radius: 8px; }
+.logo:focus-visible { outline: 2px solid var(--series-1); outline-offset: 3px; }
 .topbar-right { display: flex; gap: 8px; align-items: center; }
 .status-pill {
   display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary);
@@ -356,6 +359,7 @@ main, .card, .banner, .foot, #sync-line { overflow-wrap: anywhere; }
   .topbar-right { gap: 6px; }
   .topbar-right .chip, .status-pill { padding-left: 9px; padding-right: 9px; font-size: 12px; }
   .brand { font-size: 22px; }
+  .logo svg { width: 26px; height: 26px; }
 }
 
 /* Strain: minutes in each heart-rate zone */
