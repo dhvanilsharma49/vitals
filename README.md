@@ -91,6 +91,15 @@ With `js/config.js` empty, the page uses **simulated** data that ticks up every 
    The dashboard updates within a second.
 7. **Google Health sync:** the Edge Functions `supabase/functions/google-oauth` (Google sign-in and token storage) and `supabase/functions/google-sync` (pulls steps, heart rate, HRV and sleep every few minutes and writes them to the database) do this. Shared helpers live in `supabase/functions/_shared/google.ts`. Deploy them with `supabase functions deploy google-oauth` and `supabase functions deploy google-sync`. Apply the migrations in `supabase/migrations/` in order, or use `supabase/schema.sql` for a fresh project.
 
+## Ask Claude about your data (optional)
+
+`supabase/functions/mcp` is a small **read-only** [MCP](https://modelcontextprotocol.io) server. Add it to Claude as a custom connector and you can ask any Claude chat things like "how have I slept this week?" or "why was I wiped out on Tuesday?". It exposes five tools: `data_overview`, `daily_summary`, `sleep_detail`, `compare_periods` and `intraday` (heart rate or steps through a day). It only ever runs SELECTs for the owner account.
+
+1. Make a long random token and store it as a secret: `supabase secrets set MCP_TOKEN=<random hex>` (and `OWNER_USER_ID` if the project has more than one user).
+2. Deploy without Supabase's own login check, because the token in the URL is the lock: `supabase functions deploy mcp --no-verify-jwt`.
+3. The connector URL is `https://<project-ref>.supabase.co/functions/v1/mcp/<token>`. Keep it private, like a password. Add it in Claude under Settings, Connectors, Add custom connector. In Claude Code: `claude mcp add --transport http vitals <url>`.
+4. To rotate the token, set a new `MCP_TOKEN` and use the new URL; the old one stops working at once.
+
 ## Scores (simple heuristics, not medical advice)
 
 | Score | Inputs |
