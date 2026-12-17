@@ -3,3 +3,4 @@
 supabase/.temp/
 _phone.html
 supabase/.env.ingest
+CONNECTOR-URL.txt
