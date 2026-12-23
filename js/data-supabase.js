@@ -164,6 +164,12 @@ export function createSupabaseSource(url, key) {
       if (error || !data?.url) throw error || new Error('Could not start Google sign-in');
       location.href = data.url;
     },
+    /** Save the Google connection. The server accepts it only if this signed-in user started it. */
+    async finishGoogle(code, state) {
+      const { data, error } = await sb.functions.invoke('google-oauth', { body: { action: 'finish', code, state } });
+      if (error) { const r = await error.context?.json?.().catch(() => null); return r?.status || 'failed'; }
+      return data?.status || 'failed';
+    },
     async syncNow() {
       const { data, error } = await sb.functions.invoke('google-sync', { body: {} });
       if (error) throw error;

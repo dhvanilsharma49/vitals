@@ -264,6 +264,14 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => show
 
 /* ---------- Boot ---------- */
 async function boot() {
+  // Coming back from Google: take the one-time code out of the address (and history) straight away.
+  {
+    const q = new URLSearchParams(location.hash.split('?')[1] || '');
+    if (q.get('google') === 'finish') {
+      sessionStorage.setItem('googleFinish', JSON.stringify({ code: q.get('code'), state: q.get('state') }));
+      history.replaceState(null, '', location.pathname + location.search + '#/overview');
+    }
+  }
   // Opening the dashboard always lands on today's Day view. An old link or bookmark to an earlier day, week or month,
   // and the period remembered from earlier in the session, are reset; switching afterwards works as usual.
   sessionStorage.removeItem('period');
@@ -316,6 +324,13 @@ async function boot() {
     });
     src.onAuth(s => { if (s) location.reload(); });
     return;
+  }
+  const pending = sessionStorage.getItem('googleFinish');
+  if (pending) {
+    sessionStorage.removeItem('googleFinish');
+    const { code, state } = JSON.parse(pending);
+    const status = await src.finishGoogle(code, state).catch(() => 'failed');
+    history.replaceState(null, '', `${location.pathname}${location.search}#/overview?google=${encodeURIComponent(status)}`);
   }
   // Whose data: your own, or a profile someone shared with you (remembered per device).
   let shares = { mine: [], withMe: [] };
@@ -473,7 +488,7 @@ async function setupGoogle(src) {
   const messages = {
     connected: 'Fitbit connected. Importing your data now: today first, then about a year of history over the next hour or so.',
     partial: 'Connected, but not all data types were allowed. Reconnect and tick every box to get sleep, heart and activity.',
-    expired: 'That sign-in link expired. Please try again.',
+    expired: 'That sign-in link expired, or was started from a different account. Please try again from here.',
     failed: 'Google sign-in did not finish. Please try again.',
     access_denied: 'Google access was not granted.',
   };

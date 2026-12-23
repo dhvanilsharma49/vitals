@@ -1,8 +1,12 @@
-// Vitals MCP connector. Add it to Claude as a custom connector using the URL in CONNECTOR-URL.txt.
-// Read-only: it only ever runs SELECTs, for the one owner account.
-// Secrets (supabase secrets set ...): MCP_TOKEN (long random string, part of the URL), optionally OWNER_USER_ID.
-// Deploy with:  supabase functions deploy mcp --no-verify-jwt   (the token in the URL is the lock, not a Supabase login)
+// Vitals connector for Claude. Read-only: it only ever runs SELECTs, for the one owner account.
+//
+// Sign-in is Supabase Auth's OAuth 2.1 server: Claude sends you to consent.html, you approve, and Claude gets a
+// short-lived token. A request is answered only if that token is live, belongs to the owner, and was issued to
+// the one registered Claude client.
+// Secrets: MCP_CLIENT_ID (the OAuth app's client ID), OWNER_USER_ID (needed once the project has more than one user).
+// Deploy with:  supabase functions deploy vitals-connector --no-verify-jwt   (this function checks sign-ins itself)
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { tokenClientId } from '../_shared/crypto.ts';
 import { handle, type Deps } from './core.ts';
 
 function serverKey(): string {
@@ -23,7 +27,24 @@ async function ownerId() {
 const must = <T>(r: { data: T | null; error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message); return r.data as T; };
 
 const deps = (): Deps => ({
-  token: Deno.env.get('MCP_TOKEN') ?? '',
+  resource: `${Deno.env.get('SUPABASE_URL')}/functions/v1/vitals-connector`,
+  authServer: `${Deno.env.get('SUPABASE_URL')}/auth/v1`,
+  async verify(token) {
+    const client = Deno.env.get('MCP_CLIENT_ID');
+    if (!client) return false;
+    const { data, error } = await sb.auth.getUser(token); // checks the signature, expiry and that the session still exists
+    if (error || !data.user) return false;
+    return tokenClientId(token) === client && data.user.id === (await ownerId());
+  },
+  async fetchRecords(kinds, a, b) {
+    const u = await ownerId(), out: any[] = [];
+    for (let i = 0; i < 10; i++) {
+      const page = must(await sb.from('health_records').select('kind,ts,end_ts,data').eq('user_id', u).in('kind', kinds).gte('ts', a).lt('ts', b).order('ts').order('id').range(i * 1000, i * 1000 + 999));
+      out.push(...page);
+      if (page.length < 1000) break;
+    }
+    return out;
+  },
   async latestDate() { const u = await ownerId(); const r = must(await sb.from('daily_metrics').select('date').eq('user_id', u).order('date', { ascending: false }).limit(1)); return r[0]?.date ?? null; },
   async overview() {
     const u = await ownerId();
@@ -39,4 +60,4 @@ const deps = (): Deps => ({
   async fetchSamples(metric, a, b) { const u = await ownerId(); return must(await sb.from('samples').select('ts,value').eq('user_id', u).eq('metric', metric).gte('ts', a).lt('ts', b).order('ts').limit(5000)); },
 });
 
-Deno.serve(req => { const d = deps(); return d.token ? handle(req, d) : new Response('Not configured', { status: 503 }); });
+Deno.serve(req => handle(req, deps()));

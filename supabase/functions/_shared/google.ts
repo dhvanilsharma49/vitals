@@ -1,11 +1,14 @@
 // Shared helpers for the Google Health API (v4) and Supabase server access.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { isSealed, open, seal, tokenClientId } from './crypto.ts';
+import { RECORD_SCOPES } from './records.ts';
 
 export const HEALTH = 'https://health.googleapis.com/v4/users/me/dataTypes';
 export const SCOPES = [
   'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly',
   'https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly',
   'https://www.googleapis.com/auth/googlehealth.sleep.readonly',
+  ...RECORD_SCOPES, // nutrition, ECG results, irregular rhythm alerts. Location (GPS) is deliberately not requested.
 ];
 export const REDIRECT_URI = `${Deno.env.get('SUPABASE_URL')}/functions/v1/google-oauth/callback`;
 
@@ -38,7 +41,22 @@ export async function userFromRequest(req: Request): Promise<string | null> {
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   if (!token || token.startsWith('sb_')) return null;
   const { data, error } = await admin().auth.getUser(token);
-  return error || !data.user ? null : data.user.id;
+  if (error || !data.user) return null;
+  // Connector sign-ins (Claude) are for reading through the connector only, never for account actions.
+  return tokenClientId(token) ? null : data.user.id;
+}
+
+export function tokenKey(): string {
+  const k = Deno.env.get('TOKEN_KEY');
+  if (!k) throw new Error('TOKEN_KEY is not set');
+  return k;
+}
+/** Decrypt a stored refresh token. A token saved before encryption was added is encrypted in place the first time it is used. */
+export async function storedRefreshToken(db: ReturnType<typeof admin>, user: string, stored: string): Promise<string> {
+  if (isSealed(stored)) return open(stored, user, tokenKey());
+  const { error } = await db.from('google_connections').update({ refresh_token: await seal(stored, user, tokenKey()) }).eq('user_id', user).eq('refresh_token', stored);
+  if (error) throw new Error('Could not encrypt the stored Google token');
+  return stored;
 }
 
 export class ReconnectRequired extends Error {}

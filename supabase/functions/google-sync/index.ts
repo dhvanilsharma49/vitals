@@ -6,7 +6,8 @@
 //
 // Auth (any one): x-sync-key (the cron key in Vault), x-ingest-key (INGEST_KEY), or a signed-in user session.
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, INGEST_KEY, TIMEZONE (e.g. America/Toronto).
-import { accessToken, admin, allPages, CORS, HEALTH, healthFetch, json, ReconnectRequired, safeEqual, userFromRequest } from '../_shared/google.ts';
+import { accessToken, admin, allPages, CORS, HEALTH, healthFetch, json, ReconnectRequired, safeEqual, storedRefreshToken, userFromRequest } from '../_shared/google.ts';
+import { RECORDS, toRecords } from '../_shared/records.ts';
 
 const TZ = Deno.env.get('TIMEZONE') || 'UTC';
 const RECENT_DAYS = 3;
@@ -140,9 +141,37 @@ async function readHeart(token: string, from: string, to: string) {
 
 function dates(from: string, to: string) { const out = []; for (let d = from; d < to; d = addDays(d, 1)) out.push(d); return out; }
 
+/** Workouts, meals, drinks, ECG results, rhythm alerts and body measurements. Only kinds the user allowed are read. */
+async function syncRecords(db: ReturnType<typeof admin>, user: string, token: string, from: string, to: string, granted: string) {
+  const allowed = new Set(granted.split(' ')), start = midnight(from), end = midnight(to), errors: string[] = [];
+  const kinds = Object.keys(RECORDS).filter(k => allowed.has(RECORDS[k].scope));
+  const one = async (kind: string) => {
+    const r = RECORDS[kind], stamp = new Date().toISOString();
+    let points: any[] | null = null;
+    const filters = r.filters({ from, to, start, end });
+    for (const [i, f] of filters.entries()) {
+      try { points = await allPages(token, page => `${HEALTH}/${r.type}/dataPoints?` + new URLSearchParams({ ...(f ? { filter: f } : {}), ...(page ? { pageToken: page } : {}) })); break; }
+      catch (e) { if ((e as any).status !== 400 || i === filters.length - 1) throw e; }
+    }
+    const rows = toRecords(kind, points ?? [], start, end, midnight).map(x => ({ ...x, user_id: user, updated_at: stamp }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await db.from('health_records').upsert(rows.slice(i, i + 500), { onConflict: 'user_id,kind,id' });
+      if (error) throw new Error(`write: ${error.message}`);
+    }
+    // Entries you deleted in Google since the last sync are deleted here too.
+    const { error } = await db.from('health_records').delete().eq('user_id', user).eq('kind', kind).gte('ts', start).lt('ts', end).lt('updated_at', stamp);
+    if (error) throw new Error(`cleanup: ${error.message}`);
+  };
+  for (let i = 0; i < kinds.length; i += 4) {
+    const batch = kinds.slice(i, i + 4), done = await Promise.allSettled(batch.map(one));
+    done.forEach((d, j) => { if (d.status === 'rejected') { if (d.reason instanceof ReconnectRequired) throw d.reason; errors.push(`${batch[j]}: ${d.reason?.message}`); } });
+  }
+  return errors;
+}
+
 /* ---------- One range: read everything, write to Supabase ---------- */
-async function syncRange(db: ReturnType<typeof admin>, user: string, token: string, from: string, to: string, intraday: boolean) {
-  const errors: string[] = [];
+async function syncRange(db: ReturnType<typeof admin>, user: string, token: string, from: string, to: string, intraday: boolean, granted: string) {
+  const errors: string[] = await syncRecords(db, user, token, from, to, granted);
   const daily: Daily = {};
   const ok: string[] = [];
   for (const [key, read] of Object.entries(READERS)) {
@@ -202,7 +231,7 @@ async function syncUser(db: ReturnType<typeof admin>, conn: any, started: number
   const tomorrow = addDays(today, 1);
   const report: Record<string, unknown> = { user: conn.user_id.slice(0, 8) };
   let token: string;
-  try { token = await accessToken(conn.refresh_token); }
+  try { token = await accessToken(await storedRefreshToken(db, conn.user_id, conn.refresh_token)); }
   catch (e) {
     const msg = e instanceof ReconnectRequired ? `reconnect_required: ${e.message}` : (e as Error).message;
     await db.from('google_connections').update({ last_error: msg }).eq('user_id', conn.user_id);
@@ -210,14 +239,14 @@ async function syncUser(db: ReturnType<typeof admin>, conn: any, started: number
   }
   try {
     const recentFrom = addDays(today, -(RECENT_DAYS - 1));
-    const errors = await syncRange(db, conn.user_id, token, recentFrom, tomorrow, true);
+    const errors = await syncRange(db, conn.user_id, token, recentFrom, tomorrow, true, conn.scopes ?? '');
     let oldest: string = conn.backfilled_to ?? recentFrom;
     const floor = addDays(today, -HISTORY_DAYS);
     const chunks: string[] = [];
     while (oldest > floor && Date.now() - started < TIME_BUDGET_MS) {
       const from = addDays(oldest, -CHUNK_DAYS) < floor ? floor : addDays(oldest, -CHUNK_DAYS);
       const intraday = oldest > addDays(today, -INTRADAY_HISTORY_DAYS);
-      errors.push(...await syncRange(db, conn.user_id, token, from, oldest, intraday));
+      errors.push(...await syncRange(db, conn.user_id, token, from, oldest, intraday, conn.scopes ?? ''));
       chunks.push(`${from}..${oldest}`);
       oldest = from;
       await db.from('google_connections').update({ backfilled_to: oldest }).eq('user_id', conn.user_id);

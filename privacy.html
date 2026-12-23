@@ -16,7 +16,7 @@
 </head>
 <body>
   <h1>Vitals: privacy policy</h1>
-  <p class="muted">Last updated December 12, 2026</p>
+  <p class="muted">Last updated December 23, 2026</p>
 
   <p>Vitals is a personal health dashboard. It shows the owner's own activity, sleep and heart data from their Fitbit device,
     which it reads from the Google Health API. It is run by one person for their own use and is not a commercial service.</p>
@@ -24,8 +24,11 @@
   <h2>What data Vitals reads</h2>
   <p>With your permission through Google sign-in, Vitals reads (read-only) the following from your Google Health account:</p>
   <ul>
-    <li>Activity: steps, active minutes and active calories</li>
-    <li>Health metrics: heart rate, resting heart rate and heart rate variability</li>
+    <li>Activity: steps, active minutes, active calories, cardio fitness and workout summaries (never GPS routes)</li>
+    <li>Health metrics: heart rate, resting heart rate, heart rate variability, blood oxygen, breathing rate, skin and body
+      temperature, weight, body fat and blood glucose, where recorded</li>
+    <li>Nutrition: food and drink you log</li>
+    <li>ECG results (the result and average heart rate, not the waveform) and irregular rhythm notifications</li>
     <li>Sleep: sleep sessions and sleep stages</li>
   </ul>
   <p>Vitals never writes to, changes or deletes anything in your Google account.</p>
@@ -36,11 +39,15 @@
     your own data only, in your browser, and are not shared or reused for anyone else.</p>
   <p>Your data is shared with another person only if you choose to: in Settings you can add someone's email so they can
     view your dashboard, read-only, after signing in to Vitals with that email. You can stop sharing at any time and
-    their access ends immediately. People you share with never see your Google connection or its access tokens.</p>
+    their access ends immediately. People you share with never see your Google connection or its access tokens, or your
+    workouts, nutrition, body measurements, ECG results or rhythm notifications.</p>
+  <p>The owner can also connect Vitals to Claude, an AI assistant made by Anthropic. This happens only after signing in and
+    choosing Allow. Claude can then read, but not change, the data listed above to answer the owner's questions. The answers are
+    handled under Anthropic's privacy terms. The connection can be removed at any time.</p>
 
   <h2>Where the data is stored</h2>
   <p>Data is stored in a private database (Supabase) protected by row-level security: only the signed-in account it belongs
-    to (and anyone that account has chosen to share with) can read it. The Google access token is stored on the server only and is never sent to the browser.
+    to (and anyone that account has chosen to share with) can read it. The long-lived Google token is encrypted, stored on the server only and never sent to the browser.
     Detailed heart-rate and hourly step samples are deleted automatically after about 13 months.</p>
 
   <h2>Google API Services User Data Policy</h2>

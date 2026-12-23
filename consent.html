@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://esm.sh; connect-src https://jxyttggtqcafavixsrqz.supabase.co; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Vitals: allow access</title>
+  <link rel="icon" href="icons/icon.svg?v=2" type="image/svg+xml" />
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 440px; margin: 0 auto; padding: 48px 20px; }
+    h1 { font-size: 24px; } .hidden { display: none; } .muted { opacity: .75; font-size: 14px; }
+    button, input { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid #8888; width: 100%; box-sizing: border-box; margin-top: 10px; }
+    button { cursor: pointer; } #allow { background: #1f6fd0; color: #fff; border-color: #1f6fd0; }
+  </style>
+</head>
+<body>
+  <h1>Vitals</h1>
+  <p id="msg" role="status" aria-live="polite">Loading…</p>
+  <section id="signin" class="hidden">
+    <button id="google">Continue with Google</button>
+    <form id="pw"><input id="email" type="email" required placeholder="Email" autocomplete="username" /><input id="password" type="password" required placeholder="Password" autocomplete="current-password" /><button>Sign in</button></form>
+  </section>
+  <section id="ask" class="hidden">
+    <p><strong id="client"></strong> wants to read your Vitals health data. You will be sent back to <strong id="host"></strong>.</p>
+    <ul><li>Sleep, heart, activity and workouts</li><li>Food, drink and body measurements</li><li>ECG results and rhythm alerts</li></ul>
+    <p class="muted">Read-only: it can't change or delete anything. Signed in as <span id="who"></span>. Only allow this if you just started it yourself in Claude.</p>
+    <button id="allow">Allow</button><button id="deny">Don't allow</button>
+  </section>
+  <script type="module" src="js/consent.js"></script>
+</body>
+</html>

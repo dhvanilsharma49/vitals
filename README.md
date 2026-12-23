@@ -93,12 +93,23 @@ With `js/config.js` empty, the page uses **simulated** data that ticks up every 
 
 ## Ask Claude about your data (optional)
 
-`supabase/functions/mcp` is a small **read-only** [MCP](https://modelcontextprotocol.io) server. Add it to Claude as a custom connector and you can ask any Claude chat things like "how have I slept this week?" or "why was I wiped out on Tuesday?". It exposes five tools: `data_overview`, `daily_summary`, `sleep_detail`, `compare_periods` and `intraday` (heart rate or steps through a day). It only ever runs SELECTs for the owner account.
+`supabase/functions/vitals-connector` is a **read-only** [MCP](https://modelcontextprotocol.io) server with nine tools: `data_overview`, `daily_summary`, `sleep_detail`, `compare_periods`, `intraday`, `workouts`, `nutrition`, `heart_rhythm` and `body_measurements`.
 
-1. Make a long random token and store it as a secret: `supabase secrets set MCP_TOKEN=<random hex>` (and `OWNER_USER_ID` if the project has more than one user).
-2. Deploy without Supabase's own login check, because the token in the URL is the lock: `supabase functions deploy mcp --no-verify-jwt`.
-3. The connector URL is `https://<project-ref>.supabase.co/functions/v1/mcp/<token>`. Keep it private, like a password. Add it in Claude under Settings, Connectors, Add custom connector. In Claude Code: `claude mcp add --transport http vitals <url>`.
-4. To rotate the token, set a new `MCP_TOKEN` and use the new URL; the old one stops working at once.
+You sign in to use it. There is no secret in the URL, so the address alone gives no access. A request is answered only when its token is live, belongs to the owner and was issued to the one registered Claude client.
+
+1. **Function secrets:** `supabase secrets set TOKEN_KEY=$(openssl rand -base64 32)`, and `OWNER_USER_ID` if the project has more than one user. Keep a safe copy of `TOKEN_KEY`: if it is lost, reconnect Google.
+2. **Database:** `supabase db push`.
+3. **Supabase → Authentication → OAuth Server:** turn it on, set the authorization path to `/consent.html`, and leave **dynamic client registration off**.
+4. **Supabase → Authentication → OAuth Apps:** add a **public** client called Claude with the redirect URI `https://claude.ai/api/mcp/auth_callback`. Then `supabase secrets set MCP_CLIENT_ID=<its client ID>`.
+5. **Google Cloud:** add the nutrition, ECG and irregular rhythm read-only scopes to the OAuth consent screen. Do not add location.
+6. **Deploy:** `supabase functions deploy google-oauth google-sync --no-verify-jwt`, `supabase functions deploy vitals-connector --no-verify-jwt`, and publish the site (the new `google-oauth` needs the new dashboard code, so do both together).
+7. **Claude → Settings → Connectors → Add custom connector:** URL `https://<project-ref>.supabase.co/functions/v1/vitals-connector`, and the client ID under advanced settings (no secret).
+8. **Reconnect Google** in the dashboard, so it can ask for the new permissions.
+9. **Retire the old connector:** `supabase functions delete mcp` and `supabase secrets unset MCP_TOKEN`, then delete `CONNECTOR-URL.txt`.
+
+### Tests
+
+`cd supabase/tests && npm i && npm test`
 
 ## Scores (simple heuristics, not medical advice)
 
