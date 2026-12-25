@@ -5,6 +5,7 @@ import { bounds, shift, dates, parse, todayIso, mean, sum } from './periods.js';
 import { G } from './goals.js';
 import * as H from './headline.js';
 import { heroHtml } from './hero.js';
+import { renderMeasures } from './measures-view.js';
 
 const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (h) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
@@ -363,7 +364,8 @@ export async function renderDetail(ctx, tab, period, date, root) {
     root.querySelector(':scope > .hero')?.remove(); // two quick redraws must not stack two headlines
     root.insertAdjacentHTML('afterbegin', heroHtml(headline(ctx, tab, period, date, shown), label));
   };
-  if (period === 'day') { await T.day(ctx, date, root); addHero(); return; }
+  const extras = () => { if (tab === 'heart') renderMeasures(ctx, period, date, root); };
+  if (period === 'day') { await T.day(ctx, date, root); addHero(); extras(); return; }
   const { start, end } = bounds(period, date);
   const rows = rowsFor(ctx, start, end);
   const pb = bounds(period, shift(period, date, -1));
@@ -371,4 +373,5 @@ export async function renderDetail(ctx, tab, period, date, root) {
   const months = period === 'year' ? monthBuckets(ctx, parse(date).getFullYear()) : null;
   T.range(ctx, period, date, root, prevRows, rows, months);
   addHero();
+  extras();
 }

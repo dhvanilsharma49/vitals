@@ -100,6 +100,16 @@ function makeWorkouts(days) {
   return rows;
 }
 
+function makeMeasurements(days) {
+  return days.slice(-120).flatMap((d, i) => {
+    const r = rng(hash(d.date + '/measures')), avg = Math.round((96 + r() * 2.5) * 10) / 10;
+    return [
+      { kind: 'vo2_max', ts: d.date, data: { date: d.date, vo2_max: Math.round((41 + i / 40) * 10) / 10, level: 'AVERAGE' } },
+      { kind: 'spo2', ts: d.date, data: { date: d.date, avg_pct: avg, low_pct: Math.round((avg - 2.5) * 10) / 10, high_pct: Math.min(100, Math.round((avg + 1.8) * 10) / 10) } },
+    ];
+  });
+}
+
 export function createDemoSource() {
   const now = new Date();
   const today = iso(now);
@@ -125,6 +135,7 @@ export function createDemoSource() {
 
   return {
     mode: 'demo',
+    async measurements() { return makeMeasurements(days); },
     async workouts() { return makeWorkouts(days); },
     async intraday(date) {
       if (date === today) return live;

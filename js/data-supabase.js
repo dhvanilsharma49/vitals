@@ -148,6 +148,11 @@ export function createSupabaseSource(url, key) {
       if (profile !== me) return null;
       return all(() => sb.from('health_records').select('ts,end_ts,data').eq('user_id', me).eq('kind', 'workout').order('ts'));
     },
+    /** VO2 max and blood oxygen. Owner only, like workouts. */
+    async measurements() {
+      if (profile !== me) return null;
+      return all(() => sb.from('health_records').select('kind,ts,data').eq('user_id', me).in('kind', ['vo2_max', 'spo2']).order('ts'));
+    },
     async getGoals() {
       const { data, error } = await sb.from('user_settings').select('goals').eq('user_id', profile).maybeSingle();
       if (error) throw error;

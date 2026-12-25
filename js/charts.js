@@ -112,7 +112,7 @@ export function columns(container, data, { color, ref, highlight, label = 'Colum
 }
 
 /** Line chart with crosshair. points: [{x: Date|number, y}] */
-export function line(container, points, { color, label = 'Line', unit = '', xFormat, tipFormat, yPad = 0.1, refs = [], minY, onPick, endLabel = true } = {}) {
+export function line(container, points, { color, label = 'Line', unit = '', xFormat, tipFormat, yPad = 0.1, refs = [], minY, onPick, endLabel = true, yFormat = fmt } = {}) {
   const { svg, w, h } = svgFor(container);
   svg.setAttribute('aria-label', label);
   if (!points.length) { container.insertAdjacentHTML('beforeend', '<p class="subtle empty">No data for this period.</p>'); return; }
@@ -127,7 +127,7 @@ export function line(container, points, { color, label = 'Line', unit = '', xFor
   const Y = v => m.t + ih - ((v - lo) / ((hi - lo) || 1)) * ih;
   [lo, Math.round((lo + hi) / 2), hi].forEach((t, i) => {
     el('line', { x1: m.l, x2: m.l + iw, y1: Y(t), y2: Y(t), class: i === 0 ? 'base-line' : 'grid-line' }, svg);
-    el('text', { x: m.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }, svg).textContent = fmt(t);
+    el('text', { x: m.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }, svg).textContent = yFormat(t);
   });
   if (xFormat && points.length <= 14) {
     // Few points: label the points themselves, thinned to fit.
@@ -153,7 +153,7 @@ export function line(container, points, { color, label = 'Line', unit = '', xFor
   el('path', { d, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
   const last = points[points.length - 1];
   el('circle', { cx: X(+last.x), cy: Y(last.y), r: 4, fill: color, stroke: css('--surface-1'), 'stroke-width': 2 }, svg);
-  if (endLabel && !refs.length) el('text', { x: X(+last.x) + 8, y: Y(last.y) + 4, style: 'fill:var(--text-primary);font-weight:600' }, svg).textContent = fmt(last.y);
+  if (endLabel && !refs.length) el('text', { x: X(+last.x) + 8, y: Y(last.y) + 4, style: 'fill:var(--text-primary);font-weight:600' }, svg).textContent = yFormat(last.y);
 
   const xh = el('line', { y1: m.t, y2: m.t + ih, class: 'xhair', visibility: 'hidden' }, svg);
   const dot = el('circle', { r: 4, fill: color, stroke: css('--surface-1'), 'stroke-width': 2, visibility: 'hidden' }, svg);
@@ -169,7 +169,7 @@ export function line(container, points, { color, label = 'Line', unit = '', xFor
     xh.setAttribute('x1', cx); xh.setAttribute('x2', cx); xh.setAttribute('visibility', 'visible');
     dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
     pick = best;
-    showTip(e, `<div class="t-h">${(tipFormat || xFormat || String)(+best.x)}</div><div class="t-row"><i style="background:${color}"></i><b>${fmt(best.y)}</b>&nbsp;${unit}</div>`);
+    showTip(e, `<div class="t-h">${(tipFormat || xFormat || String)(+best.x)}</div><div class="t-row"><i style="background:${color}"></i><b>${yFormat(best.y)}</b>&nbsp;${unit}</div>`);
   };
   hit.addEventListener('pointermove', track);
   hit.addEventListener('pointerdown', track);

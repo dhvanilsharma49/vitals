@@ -366,6 +366,10 @@ a.tile:hover, a.score:hover { outline: 1px solid var(--axis); outline-offset: 2p
 /* Seven tabs have to fit the narrowest phones */
 @media (max-width: 420px) { .tabs a { min-width: 0; padding-left: 1px; padding-right: 1px; font-size: 9.5px; } }
 
+/* ---------- Heart: VO2 max and blood oxygen ---------- */
+.measure { margin: 0 0 2px; }
+.measure b { font-size: 32px; letter-spacing: -0.02em; }
+
 /* ---------- Headline and card look ---------- */
 .hero { padding: 6px 4px 8px; min-width: 0; }
 .hero h2 { font-size: clamp(25px, 4.2vw, 42px); line-height: 1.16; letter-spacing: -0.025em; }

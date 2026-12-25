@@ -39,6 +39,7 @@ Phone (390 px wide, demo data):
 
 - **Look:** a two-tone headline on every tab, translucent cards over a dusk gradient (light theme too), and a floating tab bar.
 - **Today:** one plain verdict; last night’s sleep, HRV and resting HR and yesterday’s steps against your previous 30 days (at least 14 days of data needed), with 14-day trends; what to do, from rules shown on the page; and how the readiness score was built. Missing or old data is labelled, not filled in. Rules are in `js/today.js`.
+- **VO₂ max and blood oxygen:** on the Heart tab, with trends. Readings from an earlier day are labelled with their date. Only the owner can see them.
 - **Training:** your logged workouts: this week against the same weekdays of the last 4 weeks, last workout, weekly minutes, month calendar and split by activity. Identical duplicate entries are counted once. Only the owner can see it.
 - **Overview:** readiness, sleep and strain scores with plain-language summaries, key metric tiles (steps, active calories, active minutes, HRV, resting HR) with sparklines, and a short list of insights.
 - **Activity:** hourly steps for any day, and weekly step totals against your goal.
