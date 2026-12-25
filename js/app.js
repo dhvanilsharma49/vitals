@@ -5,6 +5,10 @@ import * as C from './charts.js';
 import * as S from './scores.js';
 import { bounds, shift, label as periodLabel, todayIso, addDays, parse } from './periods.js';
 import { renderDetail } from './detail.js';
+import { renderToday } from './today-view.js';
+import { renderTraining } from './training-view.js';
+import * as H from './headline.js';
+import { sentence, factsHtml } from './hero.js';
 
 const $ = (id) => document.getElementById(id);
 const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -18,19 +22,21 @@ let route = { tab: 'overview', period: 'day', date: todayIso() };
 let renderToken = 0;
 
 /* ---------- Routing: #/tab/period/date ---------- */
-const TABS = ['overview', 'activity', 'sleep', 'heart', 'recovery'];
+const TABS = ['today', 'overview', 'activity', 'training', 'sleep', 'heart', 'recovery'];
+const NO_PERIOD = ['today', 'training']; // these always show the present, so they have no period bar
+const DAY_ONLY = ['overview', ...NO_PERIOD];
 const PERIODS = ['day', 'week', 'month', 'year'];
 function parseHash() {
   const [tab, period, date] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
   const t = TABS.includes(tab) ? tab : 'overview';
-  const p = t === 'overview' ? 'day' : PERIODS.includes(period) ? period : (sessionStorage.getItem('period') || 'day');
+  const p = DAY_ONLY.includes(t) ? 'day' : PERIODS.includes(period) ? period : (sessionStorage.getItem('period') || 'day');
   let d = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : route.date || todayIso();
   if (d > todayIso()) d = todayIso();
   return { tab: t, period: p, date: d };
 }
 function go(next, dir = 0) {
   const r = { ...route, ...next };
-  if (r.tab === 'overview') r.period = 'day';
+  if (DAY_ONLY.includes(r.tab)) r.period = 'day';
   const hash = `#/${r.tab}/${r.period}/${r.date}`;
   slideDir = dir;
   if (location.hash === hash) show(); else location.hash = hash;
@@ -63,7 +69,7 @@ document.querySelectorAll('#period-seg button').forEach(b => b.addEventListener(
   go({ period: b.dataset.period });
 }));
 const canGo = (dir) => {
-  if (!ctx.data) return false;
+  if (!ctx.data || NO_PERIOD.includes(route.tab)) return false;
   const n = shift(route.period, route.date, dir);
   const { start, end } = bounds(route.period, n);
   return dir > 0 ? start <= todayIso() : end >= ctx.data.days[0].date;
@@ -93,7 +99,7 @@ for (const el of document.querySelectorAll('.swipe')) {
 }
 
 function updatePeriodBar() {
-  $('period-bar').classList.remove('hidden');
+  $('period-bar').classList.toggle('hidden', NO_PERIOD.includes(route.tab));
   $('period-seg').classList.toggle('hidden', route.tab === 'overview');
   document.querySelectorAll('#period-seg button').forEach(b => b.setAttribute('aria-selected', b.dataset.period === route.period));
   $('period-label').textContent = periodLabel(route.period, route.date);
@@ -104,7 +110,7 @@ function updatePeriodBar() {
   $('today-btn').classList.toggle('hidden', start <= t && t <= end);
   document.querySelectorAll('#tabs a').forEach(a => {
     const tab = a.dataset.tab;
-    a.href = tab === 'overview' ? `#/overview/day/${route.date}` : `#/${tab}/${route.tab === 'overview' ? (sessionStorage.getItem('period') || 'day') : route.period}/${route.date}`;
+    a.href = NO_PERIOD.includes(tab) ? `#/${tab}` : tab === 'overview' ? `#/overview/day/${route.date}` : `#/${tab}/${DAY_ONLY.includes(route.tab) ? (sessionStorage.getItem('period') || 'day') : route.period}/${route.date}`;
     if (tab === route.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
 }
@@ -120,7 +126,7 @@ function onData(data) {
   // Live updates only redraw a view that includes today; past periods stay put while you read them.
   const { start, end } = bounds(route.period, route.date);
   const t = todayIso();
-  if (firstLoad || (start <= t && t <= end)) show({ quiet: !firstLoad });
+  if (firstLoad || NO_PERIOD.includes(route.tab) || (start <= t && t <= end)) show({ quiet: !firstLoad });
 }
 
 async function show({ quiet = false } = {}) {
@@ -128,11 +134,13 @@ async function show({ quiet = false } = {}) {
   if (!ctx.data) return;
   updatePeriodBar();
   const token = ++renderToken;
-  const view = route.tab === 'overview' ? $('view-overview') : $('view-detail');
-  $('view-overview').classList.toggle('hidden', route.tab !== 'overview');
-  $('view-detail').classList.toggle('hidden', route.tab === 'overview');
+  const name = DAY_ONLY.includes(route.tab) ? route.tab : 'detail';
+  const view = $(`view-${name}`);
+  for (const v of [...DAY_ONLY, 'detail']) $(`view-${v}`).classList.toggle('hidden', v !== name);
   if (!quiet) C.hideTip();
-  if (route.tab === 'overview') await renderOverview(route.date, token);
+  if (route.tab === 'today') await renderToday(ctx, token, (t) => t === renderToken);
+  else if (route.tab === 'training') await renderTraining(ctx, token, (t) => t === renderToken);
+  else if (route.tab === 'overview') await renderOverview(route.date, token);
   else await renderDetail({ ...ctx, token }, route.tab, route.period, route.date, $('view-detail'));
   if (slideDir && !quiet) {
     view.classList.remove('slide-left', 'slide-right');
@@ -151,6 +159,11 @@ async function renderOverview(date, token) {
   const base = sc.base;
   const isToday = date === todayIso();
   const link = (tab) => `#/${tab}/day/${date}`;
+
+  const head = H.overview({ readiness: sc.readiness.score, sleepMin: S.sleepMinutes(day.sleep), hrv: day.hrv, hrvBase: base.hrv, rhr: day.resting_hr });
+  $('ov-date').textContent = parse(date).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  $('ov-headline').innerHTML = sentence(head);
+  $('ov-facts').innerHTML = factsHtml(head.facts);
 
   // Scores (one hero figure: readiness)
   const statusColor = (st) => (st === 'none' ? 'var(--axis)' : C.css('--' + st));

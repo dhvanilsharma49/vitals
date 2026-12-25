@@ -3,6 +3,8 @@ import * as C from './charts.js';
 import * as S from './scores.js';
 import { bounds, shift, dates, parse, todayIso, mean, sum } from './periods.js';
 import { G } from './goals.js';
+import * as H from './headline.js';
+import { heroHtml } from './hero.js';
 
 const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (h) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
@@ -330,13 +332,43 @@ function renderZones(st) {
 
 export const TAB_TITLES = Object.fromEntries(Object.entries(TABS).map(([k, v]) => [k, v.title]));
 
+/** The headline for one tab and period, from the same numbers the cards show. */
+function headline(ctx, tab, period, date, rows) {
+  const r = rows[0] || {}, day = r.day || {};
+  if (tab === 'activity') {
+    if (period === 'day') return H.activityDay({ steps: day.steps, goal: G.steps, today: date === todayIso(), kcal: day.active_kcal, activeMin: day.active_min });
+    const days = rows.filter(x => x.day?.steps != null);
+    return H.activityRange({ period, avg: avg(rows, x => x.day.steps), goalDays: days.filter(x => x.day.steps >= G.steps).length, days: days.length, total: sum(val(rows, x => x.day.steps)) });
+  }
+  if (tab === 'sleep') {
+    if (period === 'day') return H.sleepDay({ sleepMin: S.sleepMinutes(day.sleep), score: r.sc?.sleep, word: S.sleepState(r.sc?.sleep).word, bed: day.sleep && time(day.sleep.start), wake: day.sleep && time(day.sleep.end) });
+    return H.sleepRange({ period, avgMin: avg(rows, x => (x.day.sleep ? S.sleepMinutes(x.day.sleep) : null)), score: avg(rows, x => x.sc?.sleep) });
+  }
+  if (tab === 'heart') {
+    return period === 'day' ? H.heart({ period, rhr: day.resting_hr, hrv: day.hrv })
+      : H.heart({ period, rhr: avg(rows, x => x.day.resting_hr), hrv: avg(rows, x => x.day.hrv) });
+  }
+  if (period === 'day') { const score = r.sc?.readiness.score; return H.recoveryDay({ readiness: score, word: S.readinessState(score).word }); }
+  const scores = rows.map(x => x.sc?.readiness.score).filter(v => v != null);
+  return H.recoveryRange({ period, avg: mean(scores), primed: scores.filter(v => v >= 67).length, scored: scores.length });
+}
+
 export async function renderDetail(ctx, tab, period, date, root) {
   const T = TABS[tab];
-  if (period === 'day') return T.day(ctx, date, root);
+  const span = bounds(period, date), shown = rowsFor(ctx, span.start, span.end);
+  const label = period === 'day' ? fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })
+    : period === 'week' ? `${fmtDate(span.start, { month: 'short', day: 'numeric' })} – ${fmtDate(span.end, { month: 'short', day: 'numeric' })}`
+    : period === 'month' ? fmtDate(date, { month: 'long', year: 'numeric' }) : String(parse(date).getFullYear());
+  const addHero = () => {
+    root.querySelector(':scope > .hero')?.remove(); // two quick redraws must not stack two headlines
+    root.insertAdjacentHTML('afterbegin', heroHtml(headline(ctx, tab, period, date, shown), label));
+  };
+  if (period === 'day') { await T.day(ctx, date, root); addHero(); return; }
   const { start, end } = bounds(period, date);
   const rows = rowsFor(ctx, start, end);
   const pb = bounds(period, shift(period, date, -1));
   const prevRows = rowsFor(ctx, pb.start, pb.end);
   const months = period === 'year' ? monthBuckets(ctx, parse(date).getFullYear()) : null;
-  return T.range(ctx, period, date, root, prevRows, rows, months);
+  T.range(ctx, period, date, root, prevRows, rows, months);
+  addHero();
 }

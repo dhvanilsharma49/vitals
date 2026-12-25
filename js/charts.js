@@ -273,6 +273,30 @@ export function sparkline(values, accent, w = 120, h = 28) {
   </svg>`;
 }
 
+/** Small daily trend against a dashed baseline. Days with no data ({value: null}) are left as gaps. */
+export function trend(container, points, { base = null, color, label = 'Trend', w = 140, h = 44 } = {}) {
+  const vals = points.map(p => p.value).filter(v => v != null);
+  if (!vals.length) { container.innerHTML = '<p class="subtle">No data in this period.</p>'; return; }
+  const all = base == null ? vals : [...vals, base];
+  const lo = Math.min(...all), hi = Math.max(...all);
+  const X = i => 3 + (i / Math.max(1, points.length - 1)) * (w - 6);
+  const Y = v => (hi === lo ? h / 2 : h - 4 - ((v - lo) / (hi - lo)) * (h - 8));
+  let d = '', pen = false, dots = '';
+  points.forEach((p, i) => {
+    if (p.value == null) { pen = false; return; }
+    const at = `${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`;
+    d += `${pen ? 'L' : 'M'}${at}`;
+    pen = true;
+    dots += `M${at}h0`;
+  });
+  const path = (attrs) => `<path fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" ${attrs}/>`;
+  container.innerHTML = `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${label}">
+    ${base == null ? '' : path(`d="M3,${Y(base)}H${w - 3}" stroke="var(--axis)" stroke-width="1.5" stroke-dasharray="4 3"`)}
+    ${path(`d="${d}" stroke="${color}" stroke-width="2"`)}
+    ${path(`d="${dots}" stroke="${color}" stroke-width="4"`)}
+  </svg>`;
+}
+
 /** Fill a <details> table view. */
 export function table(details, headers, rows) {
   const keep = details.querySelector('summary').outerHTML;

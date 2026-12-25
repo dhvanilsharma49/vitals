@@ -37,6 +37,9 @@ Phone (390 px wide, demo data):
 
 ## Features
 
+- **Look:** a two-tone headline on every tab, translucent cards over a dusk gradient (light theme too), and a floating tab bar.
+- **Today:** one plain verdict; last night’s sleep, HRV and resting HR and yesterday’s steps against your previous 30 days (at least 14 days of data needed), with 14-day trends; what to do, from rules shown on the page; and how the readiness score was built. Missing or old data is labelled, not filled in. Rules are in `js/today.js`.
+- **Training:** your logged workouts: this week against the same weekdays of the last 4 weeks, last workout, weekly minutes, month calendar and split by activity. Identical duplicate entries are counted once. Only the owner can see it.
 - **Overview:** readiness, sleep and strain scores with plain-language summaries, key metric tiles (steps, active calories, active minutes, HRV, resting HR) with sparklines, and a short list of insights.
 - **Activity:** hourly steps for any day, and weekly step totals against your goal.
 - **Sleep:** sleep stages timeline, duration and score by night, and bedtime consistency.
@@ -52,7 +55,7 @@ Phone (390 px wide, demo data):
 
 ## Navigating
 
-- **Tabs:** Overview, Activity, Sleep, Heart, Recovery. On phones the tabs sit in a bar at the bottom.
+- **Tabs:** Today, Overview, Activity, Training, Sleep, Heart, Recovery. On phones the tabs sit in a bar at the bottom.
 - **Periods:** each tab has **D / W / M / Y**. Move back and forward with ‹ ›, by swiping left or right on a phone or iPad, or with the ← → keys. **Today** jumps back to now.
 - **Drill down:** tap a bar or point. A day in Week or Month view opens that day; a month in Year view opens that month. Tiles and scores on the Overview open their tab for that day.
 - **Links:** every view has its own address (for example `#/sleep/month/2026-11-01`), so the back button and bookmarks work.
@@ -109,7 +112,8 @@ You sign in to use it. There is no secret in the URL, so the address alone gives
 
 ### Tests
 
-`cd supabase/tests && npm i && npm test`
+- Today view rules: `node --test tests/*.test.mjs`
+- Security and database: `cd supabase/tests && npm i && npm test`
 
 ## Scores (simple heuristics, not medical advice)
 

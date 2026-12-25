@@ -143,6 +143,11 @@ export function createSupabaseSource(url, key) {
     },
     // 'local' signs out only this device; the default would end every device's session.
     async signOut() { await sb.auth.signOut({ scope: 'local' }); location.reload(); },
+    /** Your logged workouts. The database lets only their owner read them, so this is null on a shared profile. */
+    async workouts() {
+      if (profile !== me) return null;
+      return all(() => sb.from('health_records').select('ts,end_ts,data').eq('user_id', me).eq('kind', 'workout').order('ts'));
+    },
     async getGoals() {
       const { data, error } = await sb.from('user_settings').select('goals').eq('user_id', profile).maybeSingle();
       if (error) throw error;

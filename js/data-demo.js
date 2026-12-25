@@ -82,6 +82,24 @@ function makeIntraday(day, upTo) {
   return { stepsByHour, hr };
 }
 
+// Simulated workouts: a few strength days, walks and the odd run or ride each week.
+function makeWorkouts(days) {
+  const rows = [];
+  for (const d of days.slice(-120)) {
+    const r = rng(hash(d.date + '/workout')), dow = parse(d.date).getDay();
+    const add = (type, name, hour, min, hr, extra = {}) => {
+      const start = parse(d.date); start.setHours(hour, Math.floor(r() * 50), 0, 0);
+      if (start > new Date()) return;
+      rows.push({ ts: start.toISOString(), end_ts: new Date(+start + min * 60000).toISOString(), data: { type, name, active_sec: min * 60, avg_hr: hr, kcal: Math.round(min * (hr - 60) / 8), ...extra } });
+    };
+    if ([1, 3, 5].includes(dow) && r() < 0.85) add('STRENGTH_TRAINING', 'Strength training', 17, 40 + Math.round(r() * 40), 105 + Math.round(r() * 15));
+    if (r() < 0.45) { const min = 18 + Math.round(r() * 35); add('WALKING', 'Walk', 12, min, 95 + Math.round(r() * 15), { distance_m: min * 80 }); }
+    if (dow === 6 && r() < 0.6) { const min = 20 + Math.round(r() * 25); add('RUNNING', 'Run', 9, min, 140 + Math.round(r() * 20), { distance_m: min * 160 }); }
+    if (dow === 0 && r() < 0.3) add('BIKING', 'Bike', 10, 50 + Math.round(r() * 40), 100 + Math.round(r() * 15));
+  }
+  return rows;
+}
+
 export function createDemoSource() {
   const now = new Date();
   const today = iso(now);
@@ -107,6 +125,7 @@ export function createDemoSource() {
 
   return {
     mode: 'demo',
+    async workouts() { return makeWorkouts(days); },
     async intraday(date) {
       if (date === today) return live;
       if (!cache.has(date)) {
