@@ -15,6 +15,7 @@ const dot = (kind) => `<i class="kind kind-${kind.toLowerCase()}"></i>`;
 
 let month = null, picked = null, redraw = () => {};
 let cache = { at: 0, profile: null, value: null };
+export const expireWorkouts = () => { cache.at = 0; };
 async function load(source) {
   if (cache.profile === source.profile && Date.now() - cache.at < 60000) return cache.value;
   const rows = await source.workouts();

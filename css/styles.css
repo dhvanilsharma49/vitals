@@ -284,6 +284,22 @@ a.score { border-radius: 14px; }
 a.tile { color: inherit; text-decoration: none; display: block; }
 a.tile:hover, a.score:hover { outline: 1px solid var(--axis); outline-offset: 2px; }
 
+/* Pull down to sync */
+html.can-pull, html.can-pull body { overscroll-behavior-y: contain; }
+.pull {
+  position: fixed; z-index: 20; top: env(safe-area-inset-top); left: 50%; display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-radius: 999px; background: var(--solid); border: 1px solid var(--axis);
+  color: var(--text-primary); font-size: 13px; white-space: nowrap; pointer-events: none;
+  transform: translate(-50%, calc(var(--travel, 0px) - 100%)); opacity: 0; visibility: hidden;
+  transition: transform .2s ease, opacity .2s ease, visibility .2s;
+}
+.pull.show { opacity: 1; visibility: visible; }
+.pull.dragging { transition: none; }
+.pull i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--axis); border-top-color: var(--accent-text); }
+.pull.busy i { animation: pull-spin .8s linear infinite; }
+@keyframes pull-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pull { transition: none; } .pull.busy i { animation: none; } }
+
 /* Swipe between periods */
 .swipe { touch-action: pan-y; }
 .slide-left { animation: slideL .22s ease; } .slide-right { animation: slideR .22s ease; }

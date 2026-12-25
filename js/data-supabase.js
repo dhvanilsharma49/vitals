@@ -180,6 +180,8 @@ export function createSupabaseSource(url, key) {
       if (error) { const r = await error.context?.json?.().catch(() => null); return r?.status || 'failed'; }
       return data?.status || 'failed';
     },
+    /** Read everything again, including past days' samples. */
+    async reload() { cache.clear(); return load(); },
     async syncNow() {
       const { data, error } = await sb.functions.invoke('google-sync', { body: {} });
       if (error) throw error;

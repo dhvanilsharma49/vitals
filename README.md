@@ -46,7 +46,7 @@ Phone (390 px wide, demo data):
 - **Sleep:** sleep stages timeline, duration and score by night, and bedtime consistency.
 - **Heart:** 5-minute heart rate, 30-day HRV and resting HR trends.
 - **Recovery:** daily readiness and strain bars, "primed days" count, and the personal model status (see below).
-- **Periods and drill-down:** Day, Week, Month and Year views with navigation, swipe gestures, and tap-to-open on any bar.
+- **Periods and drill-down:** Day, Week, Month and Year views with navigation, swipe gestures, and tap-to-open on any bar. On a touch screen, pull down from the top to sync.
 - **Real-time updates:** new data from the sync or `/ingest` appears on screen without a reload.
 - **Settings:** daily goals (steps, active calories, active minutes, sleep), share your data read-only with another email, and set a sign-in password.
 - **Sign-in:** Google (same OAuth client as the sync), or email and password. Light and dark themes, with a toggle in the header.

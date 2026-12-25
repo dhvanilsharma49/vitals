@@ -9,6 +9,9 @@ import { renderToday } from './today-view.js';
 import { renderTraining } from './training-view.js';
 import * as H from './headline.js';
 import { sentence, factsHtml } from './hero.js';
+import { attachPull } from './pull.js';
+import { expireWorkouts } from './training-view.js';
+import { expireMeasures } from './measures-view.js';
 
 const $ = (id) => document.getElementById(id);
 const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -116,9 +119,10 @@ function updatePeriodBar() {
 }
 
 /* ---------- Data ---------- */
-function onData(data) {
+function onData(data, redraw = false) {
   const firstLoad = !ctx.data;
   ctx.data = data;
+  document.documentElement.classList.add('can-pull');
   refreshAuto(data.days, todayIso());
   ctx.scores = S.computeAll(data.days);
   ctx.idx = new Map(data.days.map((d, i) => [d.date, i]));
@@ -126,8 +130,31 @@ function onData(data) {
   // Live updates only redraw a view that includes today; past periods stay put while you read them.
   const { start, end } = bounds(route.period, route.date);
   const t = todayIso();
-  if (firstLoad || NO_PERIOD.includes(route.tab) || (start <= t && t <= end)) show({ quiet: !firstLoad });
+  if (firstLoad || redraw || NO_PERIOD.includes(route.tab) || (start <= t && t <= end)) show({ quiet: !firstLoad });
 }
+
+/* ---------- Pull down to sync ---------- */
+let refreshSyncLine = async () => {};
+attachPull({
+  enabled: () => !!ctx.data,
+  async onRefresh() {
+    const src = ctx.source;
+    let note = src.mode === 'live' ? 'Updated' : 'Demo data redrawn';
+    // Only the owner can ask for a new sync; a shared profile just reloads what has already synced.
+    if (src.mode === 'live' && src.profile === src.me) {
+      try {
+        if ((await src.googleStatus()).connected) {
+          const failed = (await src.syncNow())?.results?.find(r => r.error);
+          if (failed) note = /reconnect_required/.test(failed.error) ? 'Reconnect Google to sync' : 'Couldn’t sync with Fitbit';
+        }
+      } catch (e) { console.error(e); note = 'Couldn’t sync with Fitbit'; }
+    }
+    expireWorkouts(); expireMeasures();
+    if (src.mode === 'live') { onData(await src.reload(), true); await refreshSyncLine(); }
+    else await show({ quiet: true });
+    return note;
+  },
+});
 
 async function show({ quiet = false } = {}) {
   route = parseHash();
@@ -485,6 +512,7 @@ async function setupViewedSync(src) {
       $('sync-text').textContent = st.connected ? (st.last_sync_at ? `Their data synced ${ago(st.last_sync_at)}` : 'Their first sync is running…') : 'They have not connected their watch data yet.';
     } catch (e) { console.error(e); }
   };
+  refreshSyncLine = refresh;
   await refresh();
   setInterval(refresh, 60000);
 }
@@ -534,6 +562,7 @@ async function setupGoogle(src) {
       }
     }
   }
+  refreshSyncLine = refresh;
   await refresh();
   setInterval(refresh, 60000);
 }

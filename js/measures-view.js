@@ -7,6 +7,7 @@ const day = (d) => parse(d).toLocaleDateString([], { month: 'short', day: 'numer
 const one = (v) => (Math.round(v * 10) / 10).toFixed(1);
 
 let cache = { at: 0, profile: null, value: null };
+export const expireMeasures = () => { cache.at = 0; };
 async function load(source) {
   if (cache.profile === source.profile && Date.now() - cache.at < 60000) return cache.value;
   cache = { at: Date.now(), profile: source.profile, value: await source.measurements() };
