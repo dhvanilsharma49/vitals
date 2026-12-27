@@ -1,7 +1,35 @@
 // Calendar helpers for Day / Week / Month / Year navigation. Dates are local 'YYYY-MM-DD' strings.
 export const iso = (d) => d.toLocaleDateString('en-CA');
 export const parse = (s) => new Date(s + 'T12:00');
-export const todayIso = () => iso(new Date());
+export const todayIso = () => iso(now());
+
+/* Whose clock to show. null = this device's. When you view someone else's profile it is their zone:
+   wall() gives a Date whose local fields read as their clock, so the normal formatting just works.
+   Such a Date is for display and grouping only; instant() turns it back into the real moment. */
+let zone = null, parts = null;
+export function setZone(tz) {
+  zone = null;
+  if (!tz) return;
+  try {
+    parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    zone = tz;
+  } catch (e) { console.error(e); }
+}
+function fields(t) {
+  const p = Object.fromEntries(parts.formatToParts(t).map(x => [x.type, x.value]));
+  return [+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second];
+}
+export function wall(t) {
+  const d = new Date(t);
+  return zone ? new Date(...fields(d), d.getMilliseconds()) : d;
+}
+export function instant(w) {
+  if (!zone) return new Date(w);
+  const guess = Date.UTC(w.getFullYear(), w.getMonth(), w.getDate(), w.getHours(), w.getMinutes(), w.getSeconds(), w.getMilliseconds());
+  const offset = (at) => Date.UTC(...fields(new Date(at))) - (at - new Date(at).getMilliseconds());
+  return new Date(guess - offset(guess - offset(guess))); // second pass handles clock changes
+}
+export const now = () => wall(new Date());
 
 export function addDays(s, n) { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
 

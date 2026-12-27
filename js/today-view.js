@@ -2,7 +2,7 @@
 import * as C from './charts.js';
 import * as S from './scores.js';
 import * as T from './today.js';
-import { todayIso, addDays, parse } from './periods.js';
+import { todayIso, addDays, parse, wall, now as clockNow } from './periods.js';
 import { G } from './goals.js';
 import { sentence, todayLabel } from './hero.js';
 import { split } from './headline.js';
@@ -62,7 +62,7 @@ export async function syncStatus(source) {
 
 export async function renderToday(ctx, token, isCurrent) {
   const { data, scores, idx, source } = ctx;
-  const today = todayIso(), now = new Date();
+  const today = todayIso(), now = clockNow();
   const byDate = new Map(data.days.map(d => [d.date, d]));
   const metrics = Object.fromEntries(Object.keys(T.METRICS).map(k => [k, T.compare(byDate, k, today)]));
   const verdict = T.judge(metrics);
@@ -124,7 +124,7 @@ export async function renderToday(ctx, token, isCurrent) {
   if (source.mode !== 'live') { box.textContent = 'Simulated demo data.'; box.classList.remove('stale'); return; }
   const st = await syncStatus(source);
   if (!isCurrent(token)) return;
-  const lastSync = st?.last_sync_at ? new Date(st.last_sync_at) : null;
+  const lastSync = st?.last_sync_at ? wall(st.last_sync_at) : null;
   const lastReading = data.today.hr.at(-1)?.x || null;
   const problems = T.freshness({ now, lastSync, lastReading, error: st?.last_error });
   if (st?.failed) problems.unshift('Couldn’t check when the last sync ran.');

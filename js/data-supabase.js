@@ -1,7 +1,7 @@
 // Live data from Supabase, refreshed whenever a row changes (Supabase Realtime).
 // Daily totals and sleep load for the full history; intraday samples load per day on demand.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { iso, todayIso, addDays } from './periods.js';
+import { iso, todayIso, addDays, setZone, wall, instant } from './periods.js';
 
 const HISTORY_DAYS = 730;
 const PAGE = 1000;
@@ -21,7 +21,7 @@ function bucketSamples(rows) {
   const stepsByHour = Array(24).fill(0);
   const hr = [];
   for (const s of rows) {
-    const t = new Date(s.ts);
+    const t = wall(s.ts);
     if (s.metric === 'steps') stepsByHour[t.getHours()] += Number(s.value);
     if (s.metric === 'heart_rate') hr.push({ x: t, y: Number(s.value) });
   }
@@ -37,7 +37,7 @@ export function createSupabaseSource(url, key) {
   async function samplesFor(date) {
     const start = new Date(date + 'T00:00'), end = new Date(start); end.setDate(end.getDate() + 1);
     const rows = await all(() => sb.from('samples').select('metric,ts,value').eq('user_id', profile)
-      .gte('ts', start.toISOString()).lt('ts', end.toISOString()).order('ts'));
+      .gte('ts', instant(start).toISOString()).lt('ts', instant(end).toISOString()).order('ts'));
     return bucketSamples(rows);
   }
 
@@ -54,12 +54,12 @@ export function createSupabaseSource(url, key) {
     // A night's sleep belongs to the day you woke up; keep the longest session if there are naps.
     const sleepByWake = {};
     for (const s of sleep) {
-      const stages = (s.stages || []).map(x => ({ stage: x.stage, start: new Date(x.start), end: new Date(x.end) }));
+      const stages = (s.stages || []).map(x => ({ stage: x.stage, start: wall(x.start), end: wall(x.end) }));
       if (!stages.length) continue;
-      const k = iso(new Date(s.end_ts));
+      const k = iso(wall(s.end_ts));
       const len = new Date(s.end_ts) - new Date(s.start_ts);
       if (!sleepByWake[k] || len > sleepByWake[k].end - sleepByWake[k].start) {
-        sleepByWake[k] = { start: new Date(s.start_ts), end: new Date(s.end_ts), stages };
+        sleepByWake[k] = { start: wall(s.start_ts), end: wall(s.end_ts), stages };
       }
     }
 
@@ -85,7 +85,7 @@ export function createSupabaseSource(url, key) {
     const intraday = live.stepsByHour.reduce((a, b) => a + b, 0);
     if (intraday > (t.steps || 0)) t.steps = intraday;
 
-    const stamps = [...daily.map(d => d.updated_at && new Date(d.updated_at)), live.hr.at(-1)?.x].filter(Boolean);
+    const stamps = [...daily.map(d => d.updated_at && wall(d.updated_at)), live.hr.at(-1)?.x].filter(Boolean);
     const updatedAt = stamps.sort((a, b) => b - a)[0] || null;
     cache.set(today, live);
     return { mode: 'live', days, today: live, updatedAt };
@@ -108,7 +108,21 @@ export function createSupabaseSource(url, key) {
     },
     get me() { return me; },
     get profile() { return profile; },
-    setProfile(id) { profile = id; cache.clear(); },
+    setProfile(id) { profile = id; setZone(null); cache.clear(); },
+    /** Your own profile: remember this device's time zone. Someone else's: show their data on their clock.
+     *  Returns the zone in use for someone else, or null if theirs isn't known. */
+    async syncZone() {
+      if (profile === me) {
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const { error } = await sb.from('user_settings').upsert({ user_id: me, timezone });
+        if (error) throw error;
+        return null;
+      }
+      const { data, error } = await sb.from('user_settings').select('timezone').eq('user_id', profile).maybeSingle();
+      if (error) throw error;
+      setZone(data?.timezone);
+      return data?.timezone || null;
+    },
     async signInWithGoogle() {
       return sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
     },
@@ -192,7 +206,7 @@ export function createSupabaseSource(url, key) {
       const refresh = (payload) => {
         // A change to a past day's samples invalidates that day's cached intraday data.
         const ts = payload?.new?.ts || payload?.old?.ts;
-        if (ts) cache.delete(iso(new Date(ts)));
+        if (ts) cache.delete(iso(wall(ts)));
         clearTimeout(timer);
         timer = setTimeout(async () => {
           try { onData(await load()); } catch (e) { console.error(e); onStatus?.('error', e.message); }

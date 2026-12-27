@@ -5,7 +5,7 @@
 // connecting Google, or from the dashboard's "Sync now".
 //
 // Auth (any one): x-sync-key (the cron key in Vault), x-ingest-key (INGEST_KEY), or a signed-in user session.
-// Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, INGEST_KEY, TIMEZONE (e.g. America/Toronto).
+// Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, INGEST_KEY, TIMEZONE (fallback for users with no saved zone).
 import { accessToken, admin, allPages, CORS, HEALTH, healthFetch, json, ReconnectRequired, safeEqual, storedRefreshToken, userFromRequest } from '../_shared/google.ts';
 import { RECORDS, toRecords } from '../_shared/records.ts';
 
@@ -16,24 +16,28 @@ const HISTORY_DAYS = 365;
 const INTRADAY_HISTORY_DAYS = 30;   // 5-minute heart rate and hourly steps
 const TIME_BUDGET_MS = 100_000;     // stay well inside the function time limit
 
-/* ---------- Dates in the user's time zone ---------- */
-const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
-const localDate = (t: Date | string) => dateFmt.format(new Date(t));
+/* ---------- Dates in each user's time zone ---------- */
 function addDays(d: string, n: number) {
   const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10);
 }
-function tzOffsetMs(at: number) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
-    .formatToParts(new Date(at)).map(x => [x.type, x.value]));
-  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at;
+function zoneTools(tz: string) {
+  const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const localDate = (t: Date | string) => dateFmt.format(new Date(t));
+  function offsetMs(at: number) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+      .formatToParts(new Date(at)).map(x => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at;
+  }
+  /** UTC instant of local midnight at the start of date d. */
+  function midnight(d: string) {
+    const guess = Date.parse(d + 'T00:00:00Z');
+    let t = guess - offsetMs(guess);
+    t = guess - offsetMs(t); // second pass handles DST edges
+    return new Date(t).toISOString();
+  }
+  return { localDate, midnight };
 }
-/** UTC instant of local midnight at the start of date d. */
-function midnight(d: string) {
-  const guess = Date.parse(d + 'T00:00:00Z');
-  let t = guess - tzOffsetMs(guess);
-  t = guess - tzOffsetMs(t); // second pass handles DST edges
-  return new Date(t).toISOString();
-}
+type Zone = ReturnType<typeof zoneTools>;
 const civil = (d: string) => { const [y, m, day] = d.split('-').map(Number); return { date: { year: y, month: m, day }, time: {} }; };
 const civilToIso = (c: any) => { const d = c?.date ?? c; return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`; };
 const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
@@ -107,7 +111,7 @@ const READERS: Record<string, (t: string, from: string, to: string, daily: Daily
 
 const STAGE: Record<string, string> = { AWAKE: 'awake', RESTLESS: 'awake', LIGHT: 'light', ASLEEP: 'light', DEEP: 'deep', REM: 'rem' };
 
-async function readSleep(token: string, from: string, to: string) {
+async function readSleep(token: string, from: string, to: string, { midnight }: Zone) {
   const field = 'sleep.interval.end_time';
   const pts = await allPages(token, listUrl('sleep', `${field} >= "${midnight(from)}" AND ${field} < "${midnight(to)}"`, 25, ':reconcile'));
   return pts.filter(p => p.sleep?.interval).map(p => {
@@ -118,7 +122,7 @@ async function readSleep(token: string, from: string, to: string) {
   });
 }
 
-async function readIntraday(token: string, from: string, to: string) {
+async function readIntraday(token: string, from: string, to: string, { midnight }: Zone) {
   const start = midnight(from), end = midnight(to);
   const rows: { metric: string; ts: string; value: number }[] = [];
   if (!start || !end) return rows;
@@ -130,7 +134,7 @@ async function readIntraday(token: string, from: string, to: string) {
 
 /** 5-minute heart-rate averages from Google. rollUp allows at most 14 days per request, and a
  *  14-day window that crosses a clock change is an hour too long, so use 13-day pieces. */
-async function readHeart(token: string, from: string, to: string) {
+async function readHeart(token: string, from: string, to: string, { midnight }: Zone) {
   const out: any[] = [];
   for (let d = from; d < to; d = addDays(d, 13)) {
     const e = addDays(d, 13) < to ? addDays(d, 13) : to;
@@ -142,7 +146,7 @@ async function readHeart(token: string, from: string, to: string) {
 function dates(from: string, to: string) { const out = []; for (let d = from; d < to; d = addDays(d, 1)) out.push(d); return out; }
 
 /** Workouts, meals, drinks, ECG results, rhythm alerts and body measurements. Only kinds the user allowed are read. */
-async function syncRecords(db: ReturnType<typeof admin>, user: string, token: string, from: string, to: string, granted: string) {
+async function syncRecords(db: ReturnType<typeof admin>, user: string, token: string, from: string, to: string, granted: string, { midnight }: Zone) {
   const allowed = new Set(granted.split(' ')), start = midnight(from), end = midnight(to), errors: string[] = [];
   const kinds = Object.keys(RECORDS).filter(k => allowed.has(RECORDS[k].scope));
   const one = async (kind: string) => {
@@ -170,8 +174,9 @@ async function syncRecords(db: ReturnType<typeof admin>, user: string, token: st
 }
 
 /* ---------- One range: read everything, write to Supabase ---------- */
-async function syncRange(db: ReturnType<typeof admin>, user: string, token: string, from: string, to: string, intraday: boolean, granted: string) {
-  const errors: string[] = await syncRecords(db, user, token, from, to, granted);
+async function syncRange(db: ReturnType<typeof admin>, user: string, token: string, from: string, to: string, intraday: boolean, granted: string, zone: Zone) {
+  const { localDate } = zone;
+  const errors: string[] = await syncRecords(db, user, token, from, to, granted, zone);
   const daily: Daily = {};
   const ok: string[] = [];
   for (const [key, read] of Object.entries(READERS)) {
@@ -181,7 +186,7 @@ async function syncRange(db: ReturnType<typeof admin>, user: string, token: stri
   // Heart rate: a per-day histogram (for strain) and, for recent days, the 5-minute samples.
   let heart: any[] = [];
   try {
-    heart = await readHeart(token, from, to);
+    heart = await readHeart(token, from, to, zone);
     for (const p of heart) {
       const v = num(p.heartRate?.beatsPerMinuteAvg); if (!v) continue;
       const day = (daily[localDate(p.startTime)] ??= {}) as any;
@@ -206,7 +211,7 @@ async function syncRange(db: ReturnType<typeof admin>, user: string, token: stri
   }
 
   try {
-    const sleep = await readSleep(token, from, to);
+    const sleep = await readSleep(token, from, to, zone);
     if (sleep.length) {
       const { error } = await db.from('sleep_sessions').upsert(sleep.map(s => ({ ...s, user_id: user, source: 'google-health' })), { onConflict: 'user_id,id' });
       if (error) errors.push(`sleep write: ${error.message}`);
@@ -215,7 +220,7 @@ async function syncRange(db: ReturnType<typeof admin>, user: string, token: stri
 
   if (intraday) {
     try {
-      const samples = await readIntraday(token, from, to);
+      const samples = await readIntraday(token, from, to, zone);
       for (const p of heart) { const v = num(p.heartRate?.beatsPerMinuteAvg); if (v) samples.push({ metric: 'heart_rate', ts: p.startTime, value: Math.round(v) }); }
       for (let i = 0; i < samples.length; i += 1000) {
         const { error } = await db.from('samples').upsert(samples.slice(i, i + 1000).map(s => ({ ...s, user_id: user, source: 'google-health' })), { onConflict: 'user_id,metric,ts' });
@@ -227,7 +232,10 @@ async function syncRange(db: ReturnType<typeof admin>, user: string, token: stri
 }
 
 async function syncUser(db: ReturnType<typeof admin>, conn: any, started: number) {
-  const today = localDate(new Date());
+  const { data: settings } = await db.from('user_settings').select('timezone').eq('user_id', conn.user_id).maybeSingle();
+  let zone: Zone;
+  try { zone = zoneTools(settings?.timezone || TZ); } catch { zone = zoneTools(TZ); } // unknown zone name
+  const today = zone.localDate(new Date());
   const tomorrow = addDays(today, 1);
   const report: Record<string, unknown> = { user: conn.user_id.slice(0, 8) };
   let token: string;
@@ -239,14 +247,14 @@ async function syncUser(db: ReturnType<typeof admin>, conn: any, started: number
   }
   try {
     const recentFrom = addDays(today, -(RECENT_DAYS - 1));
-    const errors = await syncRange(db, conn.user_id, token, recentFrom, tomorrow, true, conn.scopes ?? '');
+    const errors = await syncRange(db, conn.user_id, token, recentFrom, tomorrow, true, conn.scopes ?? '', zone);
     let oldest: string = conn.backfilled_to ?? recentFrom;
     const floor = addDays(today, -HISTORY_DAYS);
     const chunks: string[] = [];
     while (oldest > floor && Date.now() - started < TIME_BUDGET_MS) {
       const from = addDays(oldest, -CHUNK_DAYS) < floor ? floor : addDays(oldest, -CHUNK_DAYS);
       const intraday = oldest > addDays(today, -INTRADAY_HISTORY_DAYS);
-      errors.push(...await syncRange(db, conn.user_id, token, from, oldest, intraday, conn.scopes ?? ''));
+      errors.push(...await syncRange(db, conn.user_id, token, from, oldest, intraday, conn.scopes ?? '', zone));
       chunks.push(`${from}..${oldest}`);
       oldest = from;
       await db.from('google_connections').update({ backfilled_to: oldest }).eq('user_id', conn.user_id);

@@ -3,7 +3,7 @@ import { G, LIMITS, AUTO_KCAL, autoKcal, refreshAuto, apply as applyGoals, loadL
 import { createDemoSource } from './data-demo.js';
 import * as C from './charts.js';
 import * as S from './scores.js';
-import { bounds, shift, label as periodLabel, todayIso, addDays, parse } from './periods.js';
+import { bounds, shift, label as periodLabel, todayIso, addDays, parse, now } from './periods.js';
 import { renderDetail } from './detail.js';
 import { renderToday } from './today-view.js';
 import { renderTraining } from './training-view.js';
@@ -283,7 +283,7 @@ async function renderOverview(date, token) {
   C.columns($('chart-steps-hour'), intra.stepsByHour.map((v, h) => ({
     label: hourLabel(h), value: v,
     tip: `<div class="t-h">${hourLabel(h)}–${hourLabel((h + 1) % 24)}</div><div class="t-row"><i style="background:${blue}"></i><b>${C.fmt(v)}</b>&nbsp;steps</div>`,
-  })), { color: blue, highlight: isToday ? new Date().getHours() : undefined, label: 'Steps per hour', tickEvery: innerWidth < 640 ? 6 : 3 });
+  })), { color: blue, highlight: isToday ? now().getHours() : undefined, label: 'Steps per hour', tickEvery: innerWidth < 640 ? 6 : 3 });
   $('steps-hour-sub').textContent = `${C.fmt(day.steps)} ${isToday ? 'so far' : 'total'}`;
   C.table($('table-steps-hour'), ['Hour', 'Steps'], intra.stepsByHour.map((v, h) => [hourLabel(h), C.fmt(v)]));
   if (intra.hr.length) {
@@ -387,8 +387,12 @@ async function boot() {
     sel.classList.remove('hidden');
     sel.addEventListener('change', () => { localStorage.setItem('profile', sel.value); location.reload(); });
   }
+  // Before any data loads, so dates and times are read on the right clock.
+  let zone = null;
+  try { zone = await src.syncZone(); } catch (e) { console.error('time zone', e); }
   if (viewingOther) {
-    $('viewing-banner').innerHTML = `Viewing <strong>${esc(current.label)}</strong>'s data (shared by ${esc(current.email)}). Read-only.`;
+    const clock = zone ? `Times are theirs (${esc(zone.replace(/_/g, ' '))}).` : 'Their time zone isn’t saved yet, so times are yours.';
+    $('viewing-banner').innerHTML = `Viewing <strong>${esc(current.label)}</strong>'s data (shared by ${esc(current.email)}). Read-only. ${clock}`;
     $('viewing-banner').classList.remove('hidden');
     $('goals-box').classList.add('hidden'); $('goals-reset').classList.add('hidden'); $('goals-save').classList.add('hidden');
     $('goals-readonly').classList.remove('hidden');

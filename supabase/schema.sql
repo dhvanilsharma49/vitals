@@ -66,3 +66,7 @@ revoke all on public.daily_metrics, public.samples, public.sleep_sessions from a
 -- The ingest/sync functions write with the service role.
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.daily_metrics, public.samples, public.sleep_sessions to service_role;
+
+-- Each person's time zone, saved by their own dashboard. The sync uses it for their dates, and
+-- people they share with see their data on that clock. Covered by the existing row-level policies.
+alter table public.user_settings add column if not exists timezone text;

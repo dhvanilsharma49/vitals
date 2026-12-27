@@ -1,5 +1,5 @@
 import { G } from './goals.js';
-import { todayIso } from './periods.js';
+import { todayIso, now as clockNow } from './periods.js';
 // Scores are computed from raw metrics in one place, so demo and live data behave the same.
 // They are simple, transparent heuristics, not medical measurements.
 
@@ -220,7 +220,7 @@ export const model = { hrMax: null, load: null, recovery: null };
 export function computeAll(days) {
   const bases = days.map((_, i) => baselines(days.slice(Math.max(0, i - 30), i + 1)));
   const hrMax = maxHeartRate(days);
-  const today = todayIso(), now = new Date();
+  const today = todayIso(), now = clockNow();
   const rows = days.map((d, i) => {
     const rhr = d.resting_hr || bases[i].rhr || 60;
     const h = heartLoad(d.hr_zones, rhr, hrMax.value);

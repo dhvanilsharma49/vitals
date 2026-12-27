@@ -1,7 +1,7 @@
 // Activity / Sleep / Heart / Recovery tabs for any Day, Week, Month or Year.
 import * as C from './charts.js';
 import * as S from './scores.js';
-import { bounds, shift, dates, parse, todayIso, mean, sum } from './periods.js';
+import { bounds, shift, dates, parse, todayIso, now, mean, sum } from './periods.js';
 import { G } from './goals.js';
 import * as H from './headline.js';
 import { heroHtml } from './hero.js';
@@ -115,7 +115,7 @@ TABS.activity = {
     const color = C.css('--series-1');
     C.columns(document.getElementById('a-hour'), intra.stepsByHour.map((v, h) => ({ label: hourLabel(h), value: v,
       tip: tipHtml(`${hourLabel(h)}–${hourLabel((h + 1) % 24)}`, [[color, C.fmt(v), 'steps']]) })),
-      { color, tickEvery: innerWidth < 640 ? 6 : 3, highlight: isToday ? new Date().getHours() : undefined, label: 'Steps by hour' });
+      { color, tickEvery: innerWidth < 640 ? 6 : 3, highlight: isToday ? now().getHours() : undefined, label: 'Steps by hour' });
     C.table(document.getElementById('a-hour-table'), ['Hour', 'Steps'], intra.stepsByHour.map((v, h) => [hourLabel(h), C.fmt(v)]));
   },
   range(ctx, period, date, root, prevRows, rows, months) {
